@@ -1,0 +1,299 @@
+import React from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  FlatList,
+  Alert,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { THEME } from '../constants/theme';
+import { Expense, UserSettings } from '../types/expense';
+import { CATEGORIES } from '../constants/categories';
+import { formatCurrency, formatDateTime } from '../utils/formatters';
+
+interface ExpenseListProps {
+  expenses: Expense[];
+  onDeleteExpense: (id: string) => void;
+  onOpenQuickAdd: () => void;
+  settings: UserSettings;
+  theme?: 'dark' | 'light';
+}
+
+export const ExpenseList: React.FC<ExpenseListProps> = ({
+  expenses,
+  onDeleteExpense,
+  onOpenQuickAdd,
+  settings,
+  theme = 'dark',
+}) => {
+  const colors = THEME[theme];
+
+  const confirmDelete = (id: string, label: string) => {
+    Alert.alert(
+      'Delete Expense',
+      `Are you sure you want to delete "${label}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => onDeleteExpense(id),
+        },
+      ]
+    );
+  };
+
+  if (expenses.length === 0) {
+    return (
+      <View style={styles.emptyContainer}>
+        <View
+          style={[
+            styles.emptyIconCircle,
+            { backgroundColor: colors.surfaceElevated },
+          ]}
+        >
+          <Ionicons name="receipt-outline" size={32} color={colors.textMuted} />
+        </View>
+        <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+          No expenses recorded
+        </Text>
+        <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+          Tap any speed-dial button above or log your first UPI payment.
+        </Text>
+        <TouchableOpacity
+          style={[styles.emptyAddBtn, { backgroundColor: colors.accent }]}
+          onPress={onOpenQuickAdd}
+        >
+          <Text style={styles.emptyAddBtnText}>+ Add First Expense</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.headerRow}>
+        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+          RECENT TRANSACTIONS ({expenses.length})
+        </Text>
+      </View>
+
+      {expenses.map((item) => {
+        const cat = CATEGORIES[item.categoryId] || CATEGORIES.other;
+        const isMicro = item.amount <= 100;
+        const displayName =
+          item.merchant || item.note || cat.name || 'Expense';
+
+        return (
+          <View
+            key={item.id}
+            style={[
+              styles.itemRow,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderLight,
+              },
+            ]}
+          >
+            {/* Category Icon */}
+            <View
+              style={[
+                styles.iconBox,
+                { backgroundColor: cat.color + '20' },
+              ]}
+            >
+              <Ionicons
+                name={cat.icon as any}
+                size={20}
+                color={cat.color}
+              />
+            </View>
+
+            {/* Title & Metadata */}
+            <View style={styles.itemInfo}>
+              <View style={styles.topInfoRow}>
+                <Text
+                  style={[styles.itemTitle, { color: colors.textPrimary }]}
+                  numberOfLines={1}
+                >
+                  {displayName}
+                </Text>
+                {isMicro && (
+                  <View
+                    style={[
+                      styles.microBadge,
+                      { backgroundColor: colors.warningLight },
+                    ]}
+                  >
+                    <Ionicons name="flash" size={10} color={colors.warning} />
+                    <Text
+                      style={[
+                        styles.microBadgeText,
+                        { color: colors.warning },
+                      ]}
+                    >
+                      Micro UPI
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.bottomInfoRow}>
+                <Text style={[styles.itemDate, { color: colors.textMuted }]}>
+                  {formatDateTime(item.timestamp)}
+                </Text>
+                {item.note && item.merchant && (
+                  <Text
+                    style={[styles.itemNote, { color: colors.textSecondary }]}
+                    numberOfLines={1}
+                  >
+                    • {item.note}
+                  </Text>
+                )}
+              </View>
+            </View>
+
+            {/* Amount & Delete Action */}
+            <View style={styles.rightCol}>
+              <Text style={[styles.amountText, { color: colors.textPrimary }]}>
+                {formatCurrency(item.amount, settings.currencySymbol)}
+              </Text>
+
+              <TouchableOpacity
+                onPress={() => confirmDelete(item.id, displayName)}
+                style={styles.deleteBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={14}
+                  color={colors.textMuted}
+                />
+              </TouchableOpacity>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 40,
+  },
+  headerRow: {
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  sectionTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  iconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  itemInfo: {
+    flex: 1,
+    marginRight: 10,
+  },
+  topInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  itemTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  microBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  microBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  bottomInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 3,
+  },
+  itemDate: {
+    fontSize: 11,
+  },
+  itemNote: {
+    fontSize: 11,
+    flexShrink: 1,
+  },
+  rightCol: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  amountText: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  deleteBtn: {
+    padding: 2,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+    paddingHorizontal: 24,
+  },
+  emptyIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  emptySubtitle: {
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 20,
+  },
+  emptyAddBtn: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 14,
+  },
+  emptyAddBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+});

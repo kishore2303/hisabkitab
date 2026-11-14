@@ -1,0 +1,429 @@
+import React, { useState } from 'react';
+import {
+  Modal,
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  TextInput,
+  ScrollView,
+  SafeAreaView,
+  Switch,
+  Alert,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { THEME } from '../constants/theme';
+import { Expense, UserSettings } from '../types/expense';
+import { exportExpensesToCsv } from '../utils/storage';
+
+interface SettingsModalProps {
+  visible: boolean;
+  onClose: () => void;
+  settings: UserSettings;
+  onUpdateSettings: (newSettings: UserSettings) => void;
+  expenses: Expense[];
+  onResetAllData: () => void;
+  theme?: 'dark' | 'light';
+}
+
+const CURRENCIES = [
+  { symbol: '₹', code: 'INR', label: 'Indian Rupee (₹)' },
+  { symbol: '$', code: 'USD', label: 'US Dollar ($)' },
+  { symbol: '€', code: 'EUR', label: 'Euro (€)' },
+  { symbol: '£', code: 'GBP', label: 'British Pound (£)' },
+  { symbol: 'AED', code: 'AED', label: 'UAE Dirham (AED)' },
+];
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  visible,
+  onClose,
+  settings,
+  onUpdateSettings,
+  expenses,
+  onResetAllData,
+  theme = 'dark',
+}) => {
+  const colors = THEME[theme];
+  const [budgetInput, setBudgetInput] = useState(
+    settings.monthlyBudget.toString()
+  );
+  const [selectedCurrency, setSelectedCurrency] = useState(
+    settings.currencySymbol
+  );
+  const [haptics, setHaptics] = useState(settings.enableHaptics);
+  const [csvPreview, setCsvPreview] = useState<string | null>(null);
+
+  const handleSaveSettings = () => {
+    const parsedBudget = parseFloat(budgetInput) || settings.monthlyBudget;
+    onUpdateSettings({
+      ...settings,
+      monthlyBudget: parsedBudget,
+      currencySymbol: selectedCurrency,
+      enableHaptics: haptics,
+    });
+    onClose();
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportExpensesToCsv(expenses);
+    setCsvPreview(csv);
+    Alert.alert(
+      'Data Export Ready',
+      `Exported ${expenses.length} transactions in CSV format. Complete privacy: your data never touches any remote server.`
+    );
+  };
+
+  const handleConfirmReset = () => {
+    Alert.alert(
+      'Reset All Data?',
+      'This will delete all recorded expenses and restore initial settings. This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset Everything',
+          style: 'destructive',
+          onPress: () => {
+            onResetAllData();
+            onClose();
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={onClose}
+    >
+      <View style={styles.overlay}>
+        <SafeAreaView style={styles.safeContainer}>
+          <View
+            style={[
+              styles.content,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            {/* Header */}
+            <View style={styles.header}>
+              <View style={styles.headerTitleRow}>
+                <Ionicons name="settings" size={18} color={colors.accent} />
+                <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
+                  Settings & Preferences
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={onClose}
+                style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}
+              >
+                <Ionicons name="close" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Free & Local Banner */}
+              <View
+                style={[
+                  styles.privacyBanner,
+                  { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                ]}
+              >
+                <Ionicons name="shield-checkmark" size={18} color={colors.accent} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.privacyTitle, { color: colors.accent }]}>
+                    100% Free & Offline-First
+                  </Text>
+                  <Text style={[styles.privacySub, { color: colors.textPrimary }]}>
+                    Zero subscriptions. Zero tracking. All data is saved on your device's secure storage.
+                  </Text>
+                </View>
+              </View>
+
+              {/* Currency Picker */}
+              <View style={styles.settingSection}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  CURRENCY
+                </Text>
+                <View style={styles.currencyRow}>
+                  {CURRENCIES.map((c) => {
+                    const isSelected = selectedCurrency === c.symbol;
+                    return (
+                      <TouchableOpacity
+                        key={c.code}
+                        style={[
+                          styles.currencyBtn,
+                          {
+                            backgroundColor: isSelected
+                              ? colors.accent
+                              : colors.surfaceElevated,
+                            borderColor: isSelected ? colors.accent : colors.border,
+                          },
+                        ]}
+                        onPress={() => setSelectedCurrency(c.symbol)}
+                      >
+                        <Text
+                          style={[
+                            styles.currencyText,
+                            {
+                              color: isSelected ? '#FFFFFF' : colors.textPrimary,
+                              fontWeight: isSelected ? '700' : '500',
+                            },
+                          ]}
+                        >
+                          {c.symbol} {c.code}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Monthly Budget */}
+              <View style={styles.settingSection}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  MONTHLY BUDGET TARGET ({selectedCurrency})
+                </Text>
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                  keyboardType="numeric"
+                  value={budgetInput}
+                  onChangeText={setBudgetInput}
+                  placeholder="25000"
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
+
+              {/* Haptic Toggle */}
+              <View style={[styles.toggleRow, { borderBottomColor: colors.borderLight }]}>
+                <View>
+                  <Text style={[styles.toggleLabel, { color: colors.textPrimary }]}>
+                    Haptic Feedback
+                  </Text>
+                  <Text style={[styles.toggleSub, { color: colors.textMuted }]}>
+                    Tactile clicks on speed dial and numpad
+                  </Text>
+                </View>
+                <Switch
+                  value={haptics}
+                  onValueChange={setHaptics}
+                  trackColor={{ false: colors.surfaceElevated, true: colors.accent }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+
+              {/* Export CSV */}
+              <View style={styles.settingSection}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  DATA OWNERSHIP & BACKUP
+                </Text>
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                  ]}
+                  onPress={handleExportCsv}
+                >
+                  <Ionicons name="download-outline" size={18} color={colors.accent} />
+                  <Text style={[styles.actionBtnText, { color: colors.accent }]}>
+                    Export All Expenses to CSV ({expenses.length} records)
+                  </Text>
+                </TouchableOpacity>
+
+                {csvPreview && (
+                  <View
+                    style={[
+                      styles.csvBox,
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                    ]}
+                  >
+                    <Text style={[styles.csvText, { color: colors.textSecondary }]}>
+                      {csvPreview}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Reset Data */}
+              <View style={[styles.settingSection, { marginTop: 10 }]}>
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    { backgroundColor: colors.dangerLight, borderColor: colors.danger },
+                  ]}
+                  onPress={handleConfirmReset}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                  <Text style={[styles.actionBtnText, { color: colors.danger }]}>
+                    Reset & Clear All Data
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+
+            {/* Save Button */}
+            <TouchableOpacity
+              style={[styles.saveBtn, { backgroundColor: colors.accent }]}
+              onPress={handleSaveSettings}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.saveBtnText}>Save Preferences</Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'flex-end',
+  },
+  safeContainer: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  content: {
+    maxHeight: '90%',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    padding: 20,
+    paddingBottom: 24,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  privacyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  privacyTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  privacySub: {
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  settingSection: {
+    marginBottom: 16,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginBottom: 8,
+  },
+  currencyRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  currencyBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  currencyText: {
+    fontSize: 12,
+  },
+  textInput: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    marginBottom: 16,
+  },
+  toggleLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  toggleSub: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  actionBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  csvBox: {
+    marginTop: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 10,
+    maxHeight: 120,
+  },
+  csvText: {
+    fontSize: 10,
+    fontFamily: 'monospace',
+  },
+  saveBtn: {
+    marginTop: 14,
+    height: 50,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+});
