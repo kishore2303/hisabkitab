@@ -27,7 +27,7 @@ export const WeeklyTrendChart: React.FC<WeeklyTrendChartProps> = ({
   const colors = THEME[theme];
   const [selectedDay, setSelectedDay] = useState<DayData | null>(null);
 
-  // Compute 7 days history
+  // Compute 7 days history (only expenses/spent count as spending)
   const days: DayData[] = [];
   const now = new Date();
   const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -41,7 +41,9 @@ export const WeeklyTrendChart: React.FC<WeeklyTrendChartProps> = ({
       targetDate.getDate()
     ).getTime();
 
-    const dayExpenses = expenses.filter((e) => isSameDay(e.timestamp, dayStart));
+    const dayExpenses = expenses.filter(
+      (e) => e.type !== 'income' && isSameDay(e.timestamp, dayStart)
+    );
     const dayTotal = dayExpenses.reduce((sum, e) => sum + e.amount, 0);
 
     days.push({

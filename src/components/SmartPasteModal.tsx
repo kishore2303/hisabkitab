@@ -12,7 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { CategoryId, UserSettings } from '../types/expense';
+import { CategoryId, TransactionType, UserSettings } from '../types/expense';
 import { parseIndianFinancialSms, ParsedSmsResult } from '../utils/smsParser';
 import { CATEGORIES } from '../constants/categories';
 import { formatCurrency } from '../utils/formatters';
@@ -20,23 +20,33 @@ import { formatCurrency } from '../utils/formatters';
 interface SmartPasteModalProps {
   visible: boolean;
   onClose: () => void;
-  onConfirm: (amount: number, categoryId: CategoryId, note: string, merchant: string) => void;
+  onConfirm: (
+    amount: number,
+    categoryId: CategoryId,
+    note: string,
+    merchant: string,
+    type: TransactionType
+  ) => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
 
 const SAMPLE_SMS = [
   {
-    label: 'Chai ₹15 (GPay)',
+    label: 'Chai ₹15 (Debit)',
     text: 'Dear UPI user, A/C X7890 debited by 15.00 on 14-Nov-26 to VPA rameshtea@okaxis (UPI Ref no 3485749382).',
   },
   {
-    label: 'Auto ₹65 (PhonePe)',
-    text: 'Paid Rs. 65.00 to AUTO RICKSHAW RIDER on PhonePe. Txn ID: T2611141209384.',
+    label: 'Received ₹500 (Credit)',
+    text: 'A/C 1234 credited with Rs 500.00 on 14-Nov-26 by Rahul Sharma (UPI Ref 9876543210).',
   },
   {
-    label: 'Blinkit ₹140 (HDFC)',
-    text: 'HDFC Bank: Rs 140.00 debited from a/c **4321 on 14-11-26 to BLINKIT GROCERY. Bal: Rs 12430.00.',
+    label: 'Swiggy Refund ₹140 (Credit)',
+    text: 'Refund of Rs 140.00 from Swiggy credited to your bank account ending in 4321.',
+  },
+  {
+    label: 'Auto ₹65 (Debit)',
+    text: 'Paid Rs. 65.00 to AUTO RICKSHAW RIDER on PhonePe. Txn ID: T2611141209384.',
   },
 ];
 
@@ -51,6 +61,7 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
   const [inputText, setInputText] = useState('');
   const [parsed, setParsed] = useState<ParsedSmsResult | null>(null);
   const [selectedCat, setSelectedCat] = useState<CategoryId>('food');
+  const [txnType, setTxnType] = useState<TransactionType>('expense');
   const [customNote, setCustomNote] = useState('');
 
   const handleTextChange = (text: string) => {
@@ -58,11 +69,14 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
     if (text.trim().length > 5) {
       const result = parseIndianFinancialSms(text);
       setParsed(result);
-      if (result && result.suggestedCategory) {
-        setSelectedCat(result.suggestedCategory);
-      }
-      if (result && result.merchant) {
-        setCustomNote(result.merchant);
+      if (result) {
+        setTxnType(result.type);
+        if (result.suggestedCategory) {
+          setSelectedCat(result.suggestedCategory);
+        }
+        if (result.merchant) {
+          setCustomNote(result.merchant);
+        }
       }
     } else {
       setParsed(null);
@@ -85,8 +99,9 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
     onConfirm(
       parsed.amount,
       selectedCat,
-      customNote.trim() || parsed.merchant || 'UPI Payment',
-      parsed.merchant
+      customNote.trim() || parsed.merchant || (txnType === 'income' ? 'Income' : 'UPI Payment'),
+      parsed.merchant,
+      txnType
     );
 
     // Reset
@@ -128,7 +143,7 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
             </View>
 
             <Text style={[styles.description, { color: colors.textSecondary }]}>
-              Paste any bank debit SMS or UPI notification. We extract the amount and merchant automatically.
+              Paste any bank debit/credit SMS or UPI alert. Paisa auto-distinguishes Spent vs Received money.
             </Text>
 
             {/* Quick Sample Buttons */}
@@ -164,10 +179,10 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
                   color: colors.textPrimary,
                 },
               ]}
-              placeholder="Paste SMS here... (e.g. 'Rs 40 debited to Ramesh Chai...')"
+              placeholder="Paste SMS here... (e.g. 'A/C credited with Rs 500' or 'debited by Rs 40')"
               placeholderTextColor={colors.textMuted}
               multiline
-              numberOfLines={4}
+              numberOfLines={3}
               value={inputText}
               onChangeText={handleTextChange}
             />
@@ -177,24 +192,77 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
               <View
                 style={[
                   styles.resultCard,
-                  { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                  {
+                    backgroundColor: txnType === 'income' ? colors.accentLight : colors.surfaceElevated,
+                    borderColor: txnType === 'income' ? colors.accent : colors.border,
+                  },
                 ]}
               >
-                <View style={styles.resultHeader}>
-                  <View style={styles.badgeSuccess}>
-                    <Ionicons name="checkmark-circle" size={16} color={colors.accent} />
-                    <Text style={[styles.badgeSuccessText, { color: colors.accent }]}>
-                      Detected UPI Transaction
+                {/* Type Switcher Pills */}
+                <View style={styles.typeSwitcherRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.typePill,
+                      txnType === 'expense' && { backgroundColor: colors.warning },
+                    ]}
+                    onPress={() => setTxnType('expense')}
+                  >
+                    <Ionicons
+                      name="arrow-up-circle"
+                      size={14}
+                      color={txnType === 'expense' ? '#FFFFFF' : colors.textMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.typePillText,
+                        { color: txnType === 'expense' ? '#FFFFFF' : colors.textMuted },
+                      ]}
+                    >
+                      Expense (Spent)
                     </Text>
-                  </View>
-                  <Text style={[styles.resultAmount, { color: colors.textPrimary }]}>
-                    {formatCurrency(parsed.amount, settings.currencySymbol)}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.typePill,
+                      txnType === 'income' && { backgroundColor: colors.accent },
+                    ]}
+                    onPress={() => setTxnType('income')}
+                  >
+                    <Ionicons
+                      name="arrow-down-circle"
+                      size={14}
+                      color={txnType === 'income' ? '#FFFFFF' : colors.textMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.typePillText,
+                        { color: txnType === 'income' ? '#FFFFFF' : colors.textMuted },
+                      ]}
+                    >
+                      Credit (Income / Refund)
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.resultHeader}>
+                  <Text style={[styles.detectedTypeLabel, { color: txnType === 'income' ? colors.accent : colors.warning }]}>
+                    {txnType === 'income' ? '↓ Credit Detected' : '↑ Debit / Spent'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.resultAmount,
+                      { color: txnType === 'income' ? colors.accent : colors.textPrimary },
+                    ]}
+                  >
+                    {txnType === 'income' ? '+' : '-'} {formatCurrency(parsed.amount, settings.currencySymbol)}
                   </Text>
                 </View>
 
                 <View style={styles.resultDetails}>
                   <Text style={[styles.merchantText, { color: colors.textPrimary }]}>
-                    To: <Text style={{ fontWeight: '700' }}>{parsed.merchant || 'UPI Merchant'}</Text>
+                    {txnType === 'income' ? 'From: ' : 'To: '}
+                    <Text style={{ fontWeight: '700' }}>{parsed.merchant || 'UPI Transfer'}</Text>
                   </Text>
                 </View>
 
@@ -239,18 +307,6 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
                   })}
                 </ScrollView>
               </View>
-            ) : inputText.trim().length > 10 ? (
-              <View
-                style={[
-                  styles.warningBox,
-                  { backgroundColor: colors.warningLight, borderColor: colors.warning },
-                ]}
-              >
-                <Ionicons name="alert-circle-outline" size={16} color={colors.warning} />
-                <Text style={[styles.warningText, { color: colors.warning }]}>
-                  Couldn't detect a clear debit amount in this text. Try another format.
-                </Text>
-              </View>
             ) : null}
 
             {/* Confirm / Add Button */}
@@ -259,16 +315,25 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
                 styles.confirmBtn,
                 {
                   backgroundColor:
-                    parsed && parsed.amount ? colors.accent : colors.border,
+                    parsed && parsed.amount ? (txnType === 'income' ? colors.accent : colors.surfaceElevated) : colors.border,
+                  borderColor: colors.border,
+                  borderWidth: parsed && parsed.amount && txnType === 'expense' ? 1 : 0,
                 },
               ]}
               disabled={!parsed || !parsed.amount}
               onPress={handleConfirm}
               activeOpacity={0.8}
             >
-              <Text style={styles.confirmBtnText}>
+              <Text
+                style={[
+                  styles.confirmBtnText,
+                  { color: parsed && parsed.amount && txnType === 'expense' ? colors.textPrimary : '#FFFFFF' },
+                ]}
+              >
                 {parsed && parsed.amount
-                  ? `Confirm & Log ${settings.currencySymbol}${parsed.amount}`
+                  ? txnType === 'income'
+                    ? `Confirm Credit +${settings.currencySymbol}${parsed.amount}`
+                    : `Confirm Expense -${settings.currencySymbol}${parsed.amount}`
                   : 'Paste a valid SMS to log'}
               </Text>
             </TouchableOpacity>
@@ -321,11 +386,11 @@ const styles = StyleSheet.create({
   },
   description: {
     fontSize: 13,
-    marginBottom: 12,
+    marginBottom: 10,
     lineHeight: 18,
   },
   sampleSection: {
-    marginBottom: 12,
+    marginBottom: 10,
   },
   sampleLabel: {
     fontSize: 11,
@@ -352,15 +417,32 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     padding: 12,
     fontSize: 13,
-    height: 90,
+    height: 75,
     textAlignVertical: 'top',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   resultCard: {
     borderRadius: 16,
     borderWidth: 1,
     padding: 12,
-    marginBottom: 14,
+    marginBottom: 12,
+  },
+  typeSwitcherRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  typePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  typePillText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   resultHeader: {
     flexDirection: 'row',
@@ -368,14 +450,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 4,
   },
-  badgeSuccess: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  badgeSuccessText: {
+  detectedTypeLabel: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
+    textTransform: 'uppercase',
   },
   resultAmount: {
     fontSize: 22,
@@ -403,19 +481,6 @@ const styles = StyleSheet.create({
   catPillText: {
     fontSize: 11,
   },
-  warningBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 10,
-    marginBottom: 14,
-  },
-  warningText: {
-    fontSize: 12,
-    flex: 1,
-  },
   confirmBtn: {
     height: 50,
     borderRadius: 16,
@@ -423,7 +488,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   confirmBtnText: {
-    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
   },

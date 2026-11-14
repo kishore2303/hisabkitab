@@ -22,6 +22,7 @@ import {
   TimeFilter,
   UserSettings,
   CategoryId,
+  TransactionType,
 } from './src/types/expense';
 import { THEME } from './src/constants/theme';
 import {
@@ -90,7 +91,7 @@ export default function App() {
       if (dismissedClipboardTexts.current.has(text)) return;
 
       const parsed = parseIndianFinancialSms(text);
-      if (parsed && parsed.amount && parsed.isDebit) {
+      if (parsed && parsed.amount) {
         setClipboardCandidate(parsed);
       }
     } catch {
@@ -145,6 +146,7 @@ export default function App() {
   const handleTapChip = async (chip: QuickChip) => {
     const newExpense: Expense = {
       id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      type: 'expense',
       amount: chip.amount,
       categoryId: chip.categoryId,
       note: chip.label,
@@ -157,22 +159,24 @@ export default function App() {
     setExpenses(updated);
     await saveExpenses(updated);
 
-    triggerToast(`✓ ${formatCurrency(chip.amount, settings.currencySymbol)} ${chip.label} logged!`);
+    triggerToast(`✓ -${formatCurrency(chip.amount, settings.currencySymbol)} ${chip.label} logged!`);
   };
 
   // Custom Numpad Add Action
   const handleSaveExpense = async (
     amount: number,
     categoryId: CategoryId,
-    note: string
+    note: string,
+    type: TransactionType = 'expense'
   ) => {
     const newExpense: Expense = {
       id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      type,
       amount,
       categoryId,
       note,
       timestamp: Date.now(),
-      isMicroUpi: amount <= 100,
+      isMicroUpi: type === 'expense' && amount <= 100,
       merchant: note || undefined,
     };
 
@@ -180,7 +184,8 @@ export default function App() {
     setExpenses(updated);
     await saveExpenses(updated);
 
-    triggerToast(`✓ ${formatCurrency(amount, settings.currencySymbol)} saved!`);
+    const sign = type === 'income' ? '+' : '-';
+    triggerToast(`✓ ${sign}${formatCurrency(amount, settings.currencySymbol)} ${type === 'income' ? 'credit' : 'spent'} saved!`);
   };
 
   // Smart Paste SMS Action
@@ -188,23 +193,26 @@ export default function App() {
     amount: number,
     categoryId: CategoryId,
     note: string,
-    merchant: string
+    merchant: string,
+    type: TransactionType = 'expense'
   ) => {
     const newExpense: Expense = {
       id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      type,
       amount,
       categoryId,
       note,
       merchant,
       timestamp: Date.now(),
-      isMicroUpi: amount <= 100,
+      isMicroUpi: type === 'expense' && amount <= 100,
     };
 
     const updated = [newExpense, ...expenses];
     setExpenses(updated);
     await saveExpenses(updated);
 
-    triggerToast(`✓ ${formatCurrency(amount, settings.currencySymbol)} from UPI SMS logged!`);
+    const sign = type === 'income' ? '+' : '-';
+    triggerToast(`✓ ${sign}${formatCurrency(amount, settings.currencySymbol)} from UPI SMS logged!`);
   };
 
   // Clipboard 1-Tap Confirm Action
@@ -217,14 +225,17 @@ export default function App() {
       } catch {}
     }
 
+    const isIncome = clipboardCandidate.type === 'income';
+
     const newExpense: Expense = {
       id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      type: clipboardCandidate.type,
       amount: clipboardCandidate.amount,
       categoryId: clipboardCandidate.suggestedCategory,
-      note: clipboardCandidate.merchant || 'UPI Transfer',
+      note: clipboardCandidate.merchant || (isIncome ? 'Money Received' : 'UPI Transfer'),
       merchant: clipboardCandidate.merchant,
       timestamp: Date.now(),
-      isMicroUpi: clipboardCandidate.amount <= 100,
+      isMicroUpi: !isIncome && clipboardCandidate.amount <= 100,
     };
 
     const updated = [newExpense, ...expenses];
@@ -234,7 +245,8 @@ export default function App() {
     dismissedClipboardTexts.current.add(clipboardCandidate.rawText);
     setClipboardCandidate(null);
 
-    triggerToast(`✓ ${formatCurrency(newExpense.amount, settings.currencySymbol)} auto-logged from clipboard!`);
+    const sign = isIncome ? '+' : '-';
+    triggerToast(`✓ ${sign}${formatCurrency(newExpense.amount, settings.currencySymbol)} logged from clipboard!`);
   };
 
   const handleDismissClipboard = () => {
@@ -251,7 +263,7 @@ export default function App() {
     );
     setExpenses(updated);
     await saveExpenses(updated);
-    triggerToast('Expense updated');
+    triggerToast('Record updated');
   };
 
   // Delete Expense
@@ -259,7 +271,7 @@ export default function App() {
     const updated = expenses.filter((e) => e.id !== id);
     setExpenses(updated);
     await saveExpenses(updated);
-    triggerToast('Expense removed');
+    triggerToast('Record removed');
   };
 
   // Save Custom Chips
@@ -294,15 +306,33 @@ export default function App() {
     });
   }, [expenses, filter]);
 
-  // Totals
-  const totalSpent = useMemo(
-    () => filteredExpenses.reduce((sum, e) => sum + e.amount, 0),
+  // Separate Expenses (Money Out) vs Credits (Money In)
+  const expenseItems = useMemo(
+    () => filteredExpenses.filter((e) => e.type !== 'income'),
     [filteredExpenses]
   );
 
-  const microExpenses = useMemo(
-    () => filteredExpenses.filter((e) => e.amount <= 100),
+  const incomeItems = useMemo(
+    () => filteredExpenses.filter((e) => e.type === 'income'),
     [filteredExpenses]
+  );
+
+  // Totals
+  const totalSpent = useMemo(
+    () => expenseItems.reduce((sum, e) => sum + e.amount, 0),
+    [expenseItems]
+  );
+
+  const totalIncome = useMemo(
+    () => incomeItems.reduce((sum, e) => sum + e.amount, 0),
+    [incomeItems]
+  );
+
+  const netSpent = Math.max(0, totalSpent - totalIncome);
+
+  const microExpenses = useMemo(
+    () => expenseItems.filter((e) => e.amount <= 100),
+    [expenseItems]
   );
 
   const microSpent = useMemo(
@@ -362,6 +392,8 @@ export default function App() {
         {/* At-a-glance Safe To Spend & Micro-Leaks Card */}
         <SafeToSpendCard
           totalSpent={totalSpent}
+          totalIncome={totalIncome}
+          netSpent={netSpent}
           microUpiSpent={microSpent}
           microUpiCount={microExpenses.length}
           filter={filter}
@@ -387,7 +419,7 @@ export default function App() {
           theme={settings.theme}
         />
 
-        {/* Expense List with Search, Filter & Tap to Edit */}
+        {/* Activity List with Search, Filter & Tap to Edit */}
         <ExpenseList
           expenses={filteredExpenses}
           onDeleteExpense={handleDeleteExpense}
@@ -410,7 +442,7 @@ export default function App() {
           setShowQuickAdd(true);
         }}
         activeOpacity={0.85}
-        accessibilityLabel="Add New Expense"
+        accessibilityLabel="Add New Entry"
       >
         <Ionicons name="add" size={28} color="#FFFFFF" />
       </TouchableOpacity>

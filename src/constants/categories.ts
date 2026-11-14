@@ -21,7 +21,7 @@ export const CATEGORIES: Record<string, Category> = {
   },
   bills: {
     id: 'bills',
-    name: 'Bills & UPI Recharge',
+    name: 'Bills & Recharge',
     icon: 'flash',
     color: '#8B5CF6', // Purple
   },
@@ -42,6 +42,12 @@ export const CATEGORIES: Record<string, Category> = {
     name: 'Outing & Fun',
     icon: 'film',
     color: '#06B6D4', // Cyan
+  },
+  income: {
+    id: 'income',
+    name: 'Credit / Income',
+    icon: 'wallet',
+    color: '#10B981', // Green
   },
   other: {
     id: 'other',

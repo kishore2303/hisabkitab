@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
-import { CategoryId, Expense, UserSettings } from '../types/expense';
+import { CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
 import { CATEGORIES } from '../constants/categories';
 import { formatDateTime } from '../utils/formatters';
 
@@ -36,6 +36,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
+  const [txnType, setTxnType] = useState<TransactionType>('expense');
   const [amountStr, setAmountStr] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>('food');
   const [note, setNote] = useState('');
@@ -43,6 +44,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
 
   useEffect(() => {
     if (expense) {
+      setTxnType(expense.type || 'expense');
       setAmountStr(expense.amount.toString());
       setSelectedCategory(expense.categoryId);
       setNote(expense.note || '');
@@ -61,19 +63,20 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
 
     onUpdate({
       ...expense,
+      type: txnType,
       amount: parsedAmount,
       categoryId: selectedCategory,
       note: note.trim(),
       merchant: merchant.trim() || undefined,
-      isMicroUpi: parsedAmount <= 100,
+      isMicroUpi: txnType === 'expense' && parsedAmount <= 100,
     });
     onClose();
   };
 
   const handleDelete = () => {
     Alert.alert(
-      'Delete Expense',
-      'Are you sure you want to remove this transaction?',
+      'Delete Entry',
+      'Are you sure you want to remove this record?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -107,7 +110,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
             <View style={styles.header}>
               <View>
                 <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-                  Edit Expense
+                  Edit Transaction
                 </Text>
                 <Text style={[styles.headerSub, { color: colors.textMuted }]}>
                   {formatDateTime(expense.timestamp)}
@@ -122,6 +125,48 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Type Switcher */}
+              <View style={[styles.typeToggleContainer, { backgroundColor: colors.surfaceElevated }]}>
+                <TouchableOpacity
+                  style={[
+                    styles.typeToggleBtn,
+                    txnType === 'expense' && { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+                  ]}
+                  onPress={() => setTxnType('expense')}
+                >
+                  <Text
+                    style={[
+                      styles.typeToggleText,
+                      { color: txnType === 'expense' ? colors.textPrimary : colors.textMuted },
+                      txnType === 'expense' && { fontWeight: '700' },
+                    ]}
+                  >
+                    ↑ Spent (Expense)
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.typeToggleBtn,
+                    txnType === 'income' && { backgroundColor: colors.accent },
+                  ]}
+                  onPress={() => {
+                    setTxnType('income');
+                    setSelectedCategory('income');
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.typeToggleText,
+                      { color: txnType === 'income' ? '#FFFFFF' : colors.textMuted },
+                      txnType === 'income' && { fontWeight: '700' },
+                    ]}
+                  >
+                    ↓ Credit / Income
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               {/* Amount Input */}
               <View style={styles.section}>
                 <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
@@ -133,7 +178,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                     {
                       backgroundColor: colors.surfaceElevated,
                       borderColor: colors.border,
-                      color: colors.textPrimary,
+                      color: txnType === 'income' ? colors.accent : colors.textPrimary,
                     },
                   ]}
                   keyboardType="numeric"
@@ -193,7 +238,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
               {/* Merchant & Note */}
               <View style={styles.section}>
                 <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
-                  MERCHANT OR VPA
+                  {txnType === 'income' ? 'SENDER / SOURCE' : 'MERCHANT OR VPA'}
                 </Text>
                 <TextInput
                   style={[
@@ -206,7 +251,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   ]}
                   value={merchant}
                   onChangeText={setMerchant}
-                  placeholder="e.g. Ramesh Tea Stall"
+                  placeholder={txnType === 'income' ? 'e.g. Rahul Sharma, Salary' : 'e.g. Ramesh Tea Stall'}
                   placeholderTextColor={colors.textMuted}
                 />
               </View>
@@ -287,7 +332,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
   },
   headerTitle: {
     fontSize: 18,
@@ -303,6 +348,22 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  typeToggleContainer: {
+    flexDirection: 'row',
+    borderRadius: 12,
+    padding: 3,
+    gap: 4,
+    marginBottom: 14,
+  },
+  typeToggleBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  typeToggleText: {
+    fontSize: 12,
   },
   section: {
     marginBottom: 14,

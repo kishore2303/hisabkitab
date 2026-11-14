@@ -1,3 +1,5 @@
+export type TransactionType = 'expense' | 'income';
+
 export type CategoryId =
   | 'food'
   | 'commute'
@@ -6,6 +8,7 @@ export type CategoryId =
   | 'shopping'
   | 'medical'
   | 'fun'
+  | 'income'
   | 'other';
 
 export interface Category {
@@ -18,6 +21,7 @@ export interface Category {
 
 export interface Expense {
   id: string;
+  type?: TransactionType; // 'expense' (debit/spent) or 'income' (credit/received). Default 'expense'
   amount: number;
   categoryId: CategoryId;
   note: string;

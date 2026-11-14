@@ -3,7 +3,6 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
 import { ParsedSmsResult } from '../utils/smsParser';
-import { CATEGORIES } from '../constants/categories';
 import { formatCurrency } from '../utils/formatters';
 
 interface ClipboardBannerProps {
@@ -22,7 +21,7 @@ export const ClipboardBanner: React.FC<ClipboardBannerProps> = ({
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
-  const cat = CATEGORIES[parsed.suggestedCategory] || CATEGORIES.other;
+  const isIncome = parsed.type === 'income';
 
   if (!parsed.amount) return null;
 
@@ -32,17 +31,31 @@ export const ClipboardBanner: React.FC<ClipboardBannerProps> = ({
         styles.container,
         {
           backgroundColor: colors.surfaceElevated,
-          borderColor: colors.accent,
+          borderColor: isIncome ? colors.accent : colors.warning,
         },
       ]}
     >
       <View style={styles.topRow}>
         <View style={styles.leftTitleRow}>
-          <View style={[styles.iconWrap, { backgroundColor: colors.accentLight }]}>
-            <Ionicons name="sparkles" size={14} color={colors.accent} />
+          <View
+            style={[
+              styles.iconWrap,
+              { backgroundColor: isIncome ? colors.accentLight : colors.warningLight },
+            ]}
+          >
+            <Ionicons
+              name={isIncome ? 'arrow-down-circle' : 'flash'}
+              size={14}
+              color={isIncome ? colors.accent : colors.warning}
+            />
           </View>
-          <Text style={[styles.headerText, { color: colors.accent }]}>
-            UPI Alert Detected in Clipboard
+          <Text
+            style={[
+              styles.headerText,
+              { color: isIncome ? colors.accent : colors.warning },
+            ]}
+          >
+            {isIncome ? 'Credit / Income Detected' : 'UPI Expense Detected'}
           </Text>
         </View>
 
@@ -53,22 +66,45 @@ export const ClipboardBanner: React.FC<ClipboardBannerProps> = ({
 
       <View style={styles.contentRow}>
         <View style={styles.detailsCol}>
-          <Text style={[styles.amountText, { color: colors.textPrimary }]}>
-            {formatCurrency(parsed.amount, currencySymbol)}
+          <Text
+            style={[
+              styles.amountText,
+              { color: isIncome ? colors.accent : colors.textPrimary },
+            ]}
+          >
+            {isIncome ? '+' : '-'} {formatCurrency(parsed.amount, currencySymbol)}
           </Text>
           <Text style={[styles.merchantText, { color: colors.textSecondary }]} numberOfLines={1}>
-            To: <Text style={{ fontWeight: '700', color: colors.textPrimary }}>{parsed.merchant || 'UPI Transfer'}</Text>
+            {isIncome ? 'From: ' : 'To: '}
+            <Text style={{ fontWeight: '700', color: colors.textPrimary }}>
+              {parsed.merchant || (isIncome ? 'Money Received' : 'UPI Transfer')}
+            </Text>
           </Text>
         </View>
 
         <View style={styles.actionCol}>
           <TouchableOpacity
-            style={[styles.confirmBtn, { backgroundColor: colors.accent }]}
+            style={[
+              styles.confirmBtn,
+              { backgroundColor: isIncome ? colors.accent : colors.surface },
+              !isIncome && { borderColor: colors.border, borderWidth: 1 },
+            ]}
             onPress={onConfirm}
             activeOpacity={0.8}
           >
-            <Ionicons name="checkmark" size={15} color="#FFFFFF" />
-            <Text style={styles.confirmBtnText}>Log in 1 Tap</Text>
+            <Ionicons
+              name="checkmark"
+              size={15}
+              color={isIncome ? '#FFFFFF' : colors.textPrimary}
+            />
+            <Text
+              style={[
+                styles.confirmBtnText,
+                { color: isIncome ? '#FFFFFF' : colors.textPrimary },
+              ]}
+            >
+              {isIncome ? 'Log Credit (+)' : 'Log Spent (-)'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -84,7 +120,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1.5,
     padding: 12,
-    shadowColor: '#10B981',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
     shadowRadius: 8,
@@ -148,7 +184,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   confirmBtnText: {
-    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },

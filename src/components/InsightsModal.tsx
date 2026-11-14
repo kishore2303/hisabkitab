@@ -31,17 +31,23 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
 }) => {
   const colors = THEME[theme];
 
-  // Calculations
-  const totalAmount = expenses.reduce((sum, e) => sum + e.amount, 0);
-  const microExpenses = expenses.filter((e) => e.amount <= 100);
+  // Separate expenses vs income
+  const expenseItems = expenses.filter((e) => e.type !== 'income');
+  const incomeItems = expenses.filter((e) => e.type === 'income');
+
+  const totalSpent = expenseItems.reduce((sum, e) => sum + e.amount, 0);
+  const totalIncome = incomeItems.reduce((sum, e) => sum + e.amount, 0);
+  const netBalance = totalIncome - totalSpent;
+
+  const microExpenses = expenseItems.filter((e) => e.amount <= 100);
   const microTotal = microExpenses.reduce((sum, e) => sum + e.amount, 0);
   const microPercent =
-    totalAmount > 0 ? Math.round((microTotal / totalAmount) * 100) : 0;
+    totalSpent > 0 ? Math.round((microTotal / totalSpent) * 100) : 0;
   const chaiCount = Math.round(microTotal / 15);
 
-  // Category breakdown
+  // Category breakdown for expenses
   const categoryTotals: Record<string, number> = {};
-  expenses.forEach((e) => {
+  expenseItems.forEach((e) => {
     categoryTotals[e.categoryId] =
       (categoryTotals[e.categoryId] || 0) + e.amount;
   });
@@ -70,7 +76,7 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
               <View style={styles.headerTitleRow}>
                 <Ionicons name="pie-chart" size={18} color={colors.accent} />
                 <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-                  The Chai & Micro-Leak Index
+                  Financial Balance & Insights
                 </Text>
               </View>
               <TouchableOpacity
@@ -82,7 +88,35 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
-              {/* Highlight Card */}
+              {/* Money In vs Money Out Summary */}
+              <View
+                style={[
+                  styles.inOutCard,
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.inOutCol}>
+                  <Text style={[styles.inOutLabel, { color: colors.textMuted }]}>
+                    TOTAL SPENT (OUT)
+                  </Text>
+                  <Text style={[styles.inOutSpent, { color: colors.textPrimary }]}>
+                    {formatCurrency(totalSpent, settings.currencySymbol)}
+                  </Text>
+                </View>
+
+                <View style={[styles.inOutDivider, { backgroundColor: colors.border }]} />
+
+                <View style={styles.inOutCol}>
+                  <Text style={[styles.inOutLabel, { color: colors.textMuted }]}>
+                    CREDITS RECEIVED (IN)
+                  </Text>
+                  <Text style={[styles.inOutIncome, { color: colors.accent }]}>
+                    +{formatCurrency(totalIncome, settings.currencySymbol)}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Chai & Micro Leaks Card */}
               <View
                 style={[
                   styles.chaiHighlightCard,
@@ -92,7 +126,7 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
                 <View style={styles.chaiBadge}>
                   <Ionicons name="cafe" size={16} color={colors.warning} />
                   <Text style={[styles.chaiBadgeText, { color: colors.warning }]}>
-                    MICRO-LEAKS ANALYSIS
+                    UPI MICRO-LEAKS ANALYSIS
                   </Text>
                 </View>
 
@@ -100,7 +134,7 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
                   {formatCurrency(microTotal, settings.currencySymbol)}
                 </Text>
                 <Text style={[styles.chaiSubText, { color: colors.textSecondary }]}>
-                  Spent on {microExpenses.length} micro-transactions (≤ {settings.currencySymbol}100).
+                  Spent on {microExpenses.length} small payments (≤ {settings.currencySymbol}100).
                 </Text>
 
                 <View
@@ -116,7 +150,7 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
                     <Text style={{ fontWeight: '800' }}>
                       {Math.round(microTotal / 35)} auto rides
                     </Text>
-                    ! Small UPI payments quietly add up to {microPercent}% of your spending.
+                    ! Small UPI payments make up {microPercent}% of your total spending.
                   </Text>
                 </View>
               </View>
@@ -147,13 +181,13 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
               {/* Category Breakdown */}
               <View style={styles.categorySection}>
                 <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-                  WHERE YOUR MONEY WENT
+                  WHERE YOUR SPENDING WENT
                 </Text>
 
                 {sortedCategories.map(([catId, amount]) => {
                   const cat = CATEGORIES[catId] || CATEGORIES.other;
                   const percent =
-                    totalAmount > 0 ? Math.round((amount / totalAmount) * 100) : 0;
+                    totalSpent > 0 ? Math.round((amount / totalSpent) * 100) : 0;
 
                   return (
                     <View key={catId} style={styles.catRow}>
@@ -177,7 +211,7 @@ export const InsightsModal: React.FC<InsightsModalProps> = ({
                             {cat.name}
                           </Text>
                           <Text style={[styles.catPercent, { color: colors.textMuted }]}>
-                            {percent}% of total
+                            {percent}% of spending
                           </Text>
                         </View>
                       </View>
@@ -236,6 +270,36 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  inOutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 14,
+  },
+  inOutCol: {
+    flex: 1,
+  },
+  inOutDivider: {
+    width: 1,
+    height: 36,
+    marginHorizontal: 12,
+  },
+  inOutLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  inOutSpent: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  inOutIncome: {
+    fontSize: 18,
+    fontWeight: '800',
   },
   chaiHighlightCard: {
     borderRadius: 20,

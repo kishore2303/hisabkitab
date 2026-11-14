@@ -56,7 +56,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
 
   const confirmDelete = (id: string, label: string) => {
     Alert.alert(
-      'Delete Expense',
+      'Delete Entry',
       `Are you sure you want to delete "${label}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
@@ -74,7 +74,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
       {/* Header and Search */}
       <View style={styles.headerRow}>
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          RECENT TRANSACTIONS ({filtered.length})
+          RECENT ACTIVITY ({filtered.length})
         </Text>
       </View>
 
@@ -119,7 +119,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
             <Ionicons name="receipt-outline" size={32} color={colors.textMuted} />
           </View>
           <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-            {searchQuery ? 'No matching expenses' : 'No expenses recorded'}
+            {searchQuery ? 'No matching activity' : 'No transactions recorded'}
           </Text>
           <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
             {searchQuery
@@ -131,17 +131,18 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               style={[styles.emptyAddBtn, { backgroundColor: colors.accent }]}
               onPress={onOpenQuickAdd}
             >
-              <Text style={styles.emptyAddBtnText}>+ Add First Expense</Text>
+              <Text style={styles.emptyAddBtnText}>+ Add First Entry</Text>
             </TouchableOpacity>
           )}
         </View>
       ) : (
         /* List of Expenses */
         filtered.map((item) => {
-          const cat = CATEGORIES[item.categoryId] || CATEGORIES.other;
-          const isMicro = item.amount <= 100;
+          const isIncome = item.type === 'income';
+          const cat = CATEGORIES[item.categoryId] || (isIncome ? CATEGORIES.income : CATEGORIES.other);
+          const isMicro = !isIncome && item.amount <= 100;
           const displayName =
-            item.merchant || item.note || cat.name || 'Expense';
+            item.merchant || item.note || (isIncome ? 'Credit / Income' : cat.name);
 
           return (
             <TouchableOpacity
@@ -150,7 +151,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                 styles.itemRow,
                 {
                   backgroundColor: colors.surface,
-                  borderColor: colors.borderLight,
+                  borderColor: isIncome ? colors.accentLight : colors.borderLight,
                 },
               ]}
               onPress={() => onEditExpense(item)}
@@ -160,13 +161,13 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               <View
                 style={[
                   styles.iconBox,
-                  { backgroundColor: cat.color + '20' },
+                  { backgroundColor: (isIncome ? colors.accent : cat.color) + '20' },
                 ]}
               >
                 <Ionicons
-                  name={cat.icon as any}
+                  name={(isIncome ? 'arrow-down-circle' : cat.icon) as any}
                   size={20}
-                  color={cat.color}
+                  color={isIncome ? colors.accent : cat.color}
                 />
               </View>
 
@@ -179,7 +180,19 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                   >
                     {displayName}
                   </Text>
-                  {isMicro && (
+                  {isIncome ? (
+                    <View
+                      style={[
+                        styles.incomeBadge,
+                        { backgroundColor: colors.accentLight },
+                      ]}
+                    >
+                      <Ionicons name="arrow-down" size={9} color={colors.accent} />
+                      <Text style={[styles.incomeBadgeText, { color: colors.accent }]}>
+                        Credit
+                      </Text>
+                    </View>
+                  ) : isMicro ? (
                     <View
                       style={[
                         styles.microBadge,
@@ -196,7 +209,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                         Micro UPI
                       </Text>
                     </View>
-                  )}
+                  ) : null}
                 </View>
 
                 <View style={styles.bottomInfoRow}>
@@ -216,8 +229,13 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
 
               {/* Amount & Delete Action */}
               <View style={styles.rightCol}>
-                <Text style={[styles.amountText, { color: colors.textPrimary }]}>
-                  {formatCurrency(item.amount, settings.currencySymbol)}
+                <Text
+                  style={[
+                    styles.amountText,
+                    { color: isIncome ? colors.accent : colors.textPrimary },
+                  ]}
+                >
+                  {isIncome ? '+' : '-'} {formatCurrency(item.amount, settings.currencySymbol)}
                 </Text>
 
                 <TouchableOpacity
@@ -303,6 +321,18 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     flexShrink: 1,
+  },
+  incomeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  incomeBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
   },
   microBadge: {
     flexDirection: 'row',

@@ -12,13 +12,13 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { CategoryId, UserSettings } from '../types/expense';
+import { CategoryId, TransactionType, UserSettings } from '../types/expense';
 import { CATEGORIES } from '../constants/categories';
 
 interface QuickAddModalProps {
   visible: boolean;
   onClose: () => void;
-  onSave: (amount: number, categoryId: CategoryId, note: string) => void;
+  onSave: (amount: number, categoryId: CategoryId, note: string, type: TransactionType) => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
@@ -31,6 +31,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
+  const [txnType, setTxnType] = useState<TransactionType>('expense');
   const [amountStr, setAmountStr] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>('food');
   const [note, setNote] = useState('');
@@ -45,7 +46,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
   const handleDigit = (digit: string) => {
     triggerHaptic();
-    if (amountStr.length >= 7) return; // Prevent unreasonable digits
+    if (amountStr.length >= 7) return;
     if (digit === '.' && amountStr.includes('.')) return;
     if (amountStr === '' && (digit === '0' || digit === '00')) return;
     setAmountStr((prev) => prev + digit);
@@ -71,7 +72,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       } catch {}
     }
 
-    onSave(parsed, selectedCategory, note.trim());
+    onSave(parsed, selectedCategory, note.trim(), txnType);
     setAmountStr('');
     setNote('');
     onClose();
@@ -102,11 +103,54 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               },
             ]}
           >
-            {/* Header */}
+            {/* Header with Type Switcher */}
             <View style={styles.header}>
-              <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-                Quick Expense
-              </Text>
+              <View style={[styles.typeToggleContainer, { backgroundColor: colors.surfaceElevated }]}>
+                <TouchableOpacity
+                  style={[
+                    styles.typeToggleBtn,
+                    txnType === 'expense' && { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
+                  ]}
+                  onPress={() => {
+                    triggerHaptic();
+                    setTxnType('expense');
+                    if (selectedCategory === 'income') setSelectedCategory('food');
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.typeToggleText,
+                      { color: txnType === 'expense' ? colors.textPrimary : colors.textMuted },
+                      txnType === 'expense' && { fontWeight: '700' },
+                    ]}
+                  >
+                    ↑ Spent
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.typeToggleBtn,
+                    txnType === 'income' && { backgroundColor: colors.accent },
+                  ]}
+                  onPress={() => {
+                    triggerHaptic();
+                    setTxnType('income');
+                    setSelectedCategory('income');
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.typeToggleText,
+                      { color: txnType === 'income' ? '#FFFFFF' : colors.textMuted },
+                      txnType === 'income' && { fontWeight: '700' },
+                    ]}
+                  >
+                    ↓ Credit / Income
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               <TouchableOpacity
                 onPress={onClose}
                 style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}
@@ -117,14 +161,23 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
             {/* Display Amount */}
             <View style={styles.amountDisplayContainer}>
-              <Text style={[styles.currencyPrefix, { color: colors.accent }]}>
-                {settings.currencySymbol}
+              <Text
+                style={[
+                  styles.currencyPrefix,
+                  { color: txnType === 'income' ? colors.accent : colors.warning },
+                ]}
+              >
+                {txnType === 'income' ? '+' : '-'} {settings.currencySymbol}
               </Text>
               <Text
                 style={[
                   styles.amountNumber,
                   {
-                    color: amountStr ? colors.textPrimary : colors.textMuted,
+                    color: amountStr
+                      ? txnType === 'income'
+                        ? colors.accent
+                        : colors.textPrimary
+                      : colors.textMuted,
                   },
                 ]}
               >
@@ -208,7 +261,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                     borderColor: colors.border,
                   },
                 ]}
-                placeholder="Optional note / merchant (e.g. Ramesh Chai)"
+                placeholder={
+                  txnType === 'income'
+                    ? 'Optional sender/source (e.g. Rahul split, Salary)'
+                    : 'Optional note / merchant (e.g. Ramesh Chai)'
+                }
                 placeholderTextColor={colors.textMuted}
                 value={note}
                 onChangeText={setNote}
@@ -265,16 +322,29 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 styles.saveBtn,
                 {
                   backgroundColor:
-                    parseFloat(amountStr) > 0 ? colors.accent : colors.border,
+                    parseFloat(amountStr) > 0
+                      ? txnType === 'income'
+                        ? colors.accent
+                        : colors.surfaceElevated
+                      : colors.border,
+                  borderColor: colors.border,
+                  borderWidth: parseFloat(amountStr) > 0 && txnType === 'expense' ? 1 : 0,
                 },
               ]}
               disabled={!parseFloat(amountStr)}
               onPress={handleSave}
               activeOpacity={0.8}
             >
-              <Text style={styles.saveBtnText}>
+              <Text
+                style={[
+                  styles.saveBtnText,
+                  { color: parseFloat(amountStr) > 0 && txnType === 'expense' ? colors.textPrimary : '#FFFFFF' },
+                ]}
+              >
                 {parseFloat(amountStr) > 0
-                  ? `Save ${settings.currencySymbol}${amountStr}`
+                  ? txnType === 'income'
+                    ? `Save Credit +${settings.currencySymbol}${amountStr}`
+                    : `Save Spent -${settings.currencySymbol}${amountStr}`
                   : 'Enter an amount'}
               </Text>
             </TouchableOpacity>
@@ -309,9 +379,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
+  typeToggleContainer: {
+    flexDirection: 'row',
+    borderRadius: 12,
+    padding: 3,
+    gap: 4,
+  },
+  typeToggleBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9,
+  },
+  typeToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   closeBtn: {
     width: 32,
@@ -328,12 +409,12 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   currencyPrefix: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: '800',
     marginRight: 6,
   },
   amountNumber: {
-    fontSize: 48,
+    fontSize: 44,
     fontWeight: '900',
     letterSpacing: -1,
   },
@@ -420,7 +501,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   saveBtnText: {
-    color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700',
   },

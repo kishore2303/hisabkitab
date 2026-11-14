@@ -7,6 +7,8 @@ import { formatCurrency } from '../utils/formatters';
 
 interface SafeToSpendCardProps {
   totalSpent: number;
+  totalIncome: number;
+  netSpent: number;
   microUpiSpent: number;
   microUpiCount: number;
   filter: TimeFilter;
@@ -17,6 +19,8 @@ interface SafeToSpendCardProps {
 
 export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
   totalSpent,
+  totalIncome,
+  netSpent,
   microUpiSpent,
   microUpiCount,
   filter,
@@ -26,11 +30,11 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
 }) => {
   const colors = THEME[theme];
 
-  // Calculate safe to spend today
+  // Calculate safe to spend today (accounting for credits/income)
   const now = new Date();
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const remainingDays = Math.max(1, daysInMonth - now.getDate() + 1);
-  const remainingBudget = Math.max(0, settings.monthlyBudget - totalSpent);
+  const remainingBudget = Math.max(0, settings.monthlyBudget - netSpent);
   const safeDaily = Math.round(remainingBudget / remainingDays);
 
   return (
@@ -64,7 +68,7 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
         })}
       </View>
 
-      {/* Main Figures */}
+      {/* Main Figures: Spent vs Safe to Spend */}
       <View style={styles.statsRow}>
         <View style={styles.statCol}>
           <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
@@ -85,6 +89,21 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
         </View>
       </View>
 
+      {/* Credits / Income Row (if any received) */}
+      {totalIncome > 0 && (
+        <View style={[styles.incomeBanner, { backgroundColor: colors.accentLight, borderColor: colors.accent }]}>
+          <View style={styles.incomeLeft}>
+            <Ionicons name="arrow-down-circle" size={16} color={colors.accent} />
+            <Text style={[styles.incomeLabel, { color: colors.accent }]}>
+              Credits & Money Received:
+            </Text>
+          </View>
+          <Text style={[styles.incomeAmount, { color: colors.accent }]}>
+            +{formatCurrency(totalIncome, settings.currencySymbol)}
+          </Text>
+        </View>
+      )}
+
       {/* Micro-UPI Callout */}
       <View style={[styles.microUpiBanner, { backgroundColor: colors.surfaceElevated }]}>
         <View style={styles.microLeft}>
@@ -93,10 +112,10 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
           </View>
           <View>
             <Text style={[styles.microTitle, { color: colors.textPrimary }]}>
-              Small UPI Payments ({microUpiCount})
+              Small UPI Micro-Spent ({microUpiCount})
             </Text>
             <Text style={[styles.microSub, { color: colors.textMuted }]}>
-              Chai, autos & micro transactions ≤ {settings.currencySymbol}100
+              Chai, autos & payments ≤ {settings.currencySymbol}100
             </Text>
           </View>
         </View>
@@ -161,8 +180,31 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.5,
   },
+  incomeBanner: {
+    marginTop: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  incomeLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  incomeLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  incomeAmount: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
   microUpiBanner: {
-    marginTop: 14,
+    marginTop: 12,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
