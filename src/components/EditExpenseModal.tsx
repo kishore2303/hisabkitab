@@ -1,0 +1,379 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Modal,
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  TextInput,
+  ScrollView,
+  SafeAreaView,
+  Alert,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { THEME } from '../constants/theme';
+import { CategoryId, Expense, UserSettings } from '../types/expense';
+import { CATEGORIES } from '../constants/categories';
+import { formatDateTime } from '../utils/formatters';
+
+interface EditExpenseModalProps {
+  expense: Expense | null;
+  visible: boolean;
+  onClose: () => void;
+  onUpdate: (updatedExpense: Expense) => void;
+  onDelete: (id: string) => void;
+  settings: UserSettings;
+  theme?: 'dark' | 'light';
+}
+
+export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
+  expense,
+  visible,
+  onClose,
+  onUpdate,
+  onDelete,
+  settings,
+  theme = 'dark',
+}) => {
+  const colors = THEME[theme];
+  const [amountStr, setAmountStr] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<CategoryId>('food');
+  const [note, setNote] = useState('');
+  const [merchant, setMerchant] = useState('');
+
+  useEffect(() => {
+    if (expense) {
+      setAmountStr(expense.amount.toString());
+      setSelectedCategory(expense.categoryId);
+      setNote(expense.note || '');
+      setMerchant(expense.merchant || '');
+    }
+  }, [expense]);
+
+  if (!expense) return null;
+
+  const handleSave = () => {
+    const parsedAmount = parseFloat(amountStr);
+    if (!parsedAmount || parsedAmount <= 0) {
+      Alert.alert('Invalid Amount', 'Please enter a valid amount.');
+      return;
+    }
+
+    onUpdate({
+      ...expense,
+      amount: parsedAmount,
+      categoryId: selectedCategory,
+      note: note.trim(),
+      merchant: merchant.trim() || undefined,
+      isMicroUpi: parsedAmount <= 100,
+    });
+    onClose();
+  };
+
+  const handleDelete = () => {
+    Alert.alert(
+      'Delete Expense',
+      'Are you sure you want to remove this transaction?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            onDelete(expense.id);
+            onClose();
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={onClose}
+    >
+      <View style={styles.overlay}>
+        <SafeAreaView style={styles.safeContainer}>
+          <View
+            style={[
+              styles.content,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            {/* Header */}
+            <View style={styles.header}>
+              <View>
+                <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
+                  Edit Expense
+                </Text>
+                <Text style={[styles.headerSub, { color: colors.textMuted }]}>
+                  {formatDateTime(expense.timestamp)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={onClose}
+                style={[styles.closeBtn, { backgroundColor: colors.surfaceElevated }]}
+              >
+                <Ionicons name="close" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Amount Input */}
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  AMOUNT ({settings.currencySymbol})
+                </Text>
+                <TextInput
+                  style={[
+                    styles.textInputLarge,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                  keyboardType="numeric"
+                  value={amountStr}
+                  onChangeText={setAmountStr}
+                />
+              </View>
+
+              {/* Category Picker */}
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  CATEGORY
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.categoryScroll}
+                >
+                  {Object.values(CATEGORIES).map((cat) => {
+                    const isSelected = selectedCategory === cat.id;
+                    return (
+                      <TouchableOpacity
+                        key={cat.id}
+                        style={[
+                          styles.catPill,
+                          {
+                            backgroundColor: isSelected
+                              ? cat.color
+                              : colors.surfaceElevated,
+                            borderColor: isSelected ? cat.color : colors.border,
+                          },
+                        ]}
+                        onPress={() => setSelectedCategory(cat.id)}
+                      >
+                        <Ionicons
+                          name={cat.icon as any}
+                          size={14}
+                          color={isSelected ? '#FFFFFF' : cat.color}
+                        />
+                        <Text
+                          style={[
+                            styles.catPillText,
+                            {
+                              color: isSelected ? '#FFFFFF' : colors.textPrimary,
+                              fontWeight: isSelected ? '700' : '500',
+                            },
+                          ]}
+                        >
+                          {cat.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
+              {/* Merchant & Note */}
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  MERCHANT OR VPA
+                </Text>
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                  value={merchant}
+                  onChangeText={setMerchant}
+                  placeholder="e.g. Ramesh Tea Stall"
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
+
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  NOTE
+                </Text>
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                  value={note}
+                  onChangeText={setNote}
+                  placeholder="Optional details..."
+                  placeholderTextColor={colors.textMuted}
+                />
+              </View>
+
+              {/* Action Buttons */}
+              <View style={styles.buttonRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.deleteBtn,
+                    {
+                      backgroundColor: colors.dangerLight,
+                      borderColor: colors.danger,
+                    },
+                  ]}
+                  onPress={handleDelete}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                  <Text style={[styles.deleteBtnText, { color: colors.danger }]}>
+                    Delete
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.saveBtn, { backgroundColor: colors.accent }]}
+                  onPress={handleSave}
+                >
+                  <Text style={styles.saveBtnText}>Save Changes</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'flex-end',
+  },
+  safeContainer: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  content: {
+    maxHeight: '90%',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    padding: 20,
+    paddingBottom: 24,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  headerSub: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  section: {
+    marginBottom: 14,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    marginBottom: 6,
+  },
+  textInputLarge: {
+    height: 50,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  textInput: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 14,
+  },
+  categoryScroll: {
+    gap: 6,
+    paddingVertical: 2,
+  },
+  catPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  catPillText: {
+    fontSize: 12,
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 10,
+    marginBottom: 16,
+  },
+  deleteBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  deleteBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  saveBtn: {
+    flex: 2,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+});

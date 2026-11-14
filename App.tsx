@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -8,10 +8,13 @@ import {
   TouchableOpacity,
   Animated,
   Platform,
+  AppState,
+  AppStateStatus,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import * as Clipboard from 'expo-clipboard';
 
 import {
   Expense,
@@ -28,6 +31,7 @@ import {
   loadSettings,
   saveSettings,
   loadQuickChips,
+  saveQuickChips,
 } from './src/utils/storage';
 import {
   isSameDay,
@@ -35,15 +39,20 @@ import {
   isCurrentMonth,
   formatCurrency,
 } from './src/utils/formatters';
+import { parseIndianFinancialSms, ParsedSmsResult } from './src/utils/smsParser';
 
 import { Header } from './src/components/Header';
 import { SafeToSpendCard } from './src/components/SafeToSpendCard';
+import { WeeklyTrendChart } from './src/components/WeeklyTrendChart';
 import { QuickDialBar } from './src/components/QuickDialBar';
 import { ExpenseList } from './src/components/ExpenseList';
 import { QuickAddModal } from './src/components/QuickAddModal';
 import { SmartPasteModal } from './src/components/SmartPasteModal';
 import { InsightsModal } from './src/components/InsightsModal';
 import { SettingsModal } from './src/components/SettingsModal';
+import { ManageChipsModal } from './src/components/ManageChipsModal';
+import { EditExpenseModal } from './src/components/EditExpenseModal';
+import { ClipboardBanner } from './src/components/ClipboardBanner';
 
 export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -56,6 +65,12 @@ export default function App() {
   const [showSmartPaste, setShowSmartPaste] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showManageChips, setShowManageChips] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+
+  // Clipboard Auto-Detection
+  const [clipboardCandidate, setClipboardCandidate] = useState<ParsedSmsResult | null>(null);
+  const dismissedClipboardTexts = useRef<Set<string>>(new Set());
 
   // Toast notification
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -63,7 +78,27 @@ export default function App() {
 
   const colors = THEME[settings.theme];
 
-  // Load initial data
+  // Check clipboard for copied UPI message
+  const checkClipboard = async () => {
+    try {
+      const hasString = await Clipboard.hasStringAsync();
+      if (!hasString) return;
+
+      const text = await Clipboard.getStringAsync();
+      if (!text || text.length < 8) return;
+
+      if (dismissedClipboardTexts.current.has(text)) return;
+
+      const parsed = parseIndianFinancialSms(text);
+      if (parsed && parsed.amount && parsed.isDebit) {
+        setClipboardCandidate(parsed);
+      }
+    } catch {
+      // Ignore clipboard read permission or fallback
+    }
+  };
+
+  // Initial Data Load & AppState listener
   useEffect(() => {
     async function init() {
       const loadedExpenses = await loadExpenses();
@@ -73,8 +108,20 @@ export default function App() {
       setExpenses(loadedExpenses);
       setSettings(loadedSettings);
       setChips(loadedChips);
+
+      // Check clipboard on startup
+      checkClipboard();
     }
     init();
+
+    // Check clipboard whenever app returns to active foreground
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        checkClipboard();
+      }
+    });
+
+    return () => sub.remove();
   }, []);
 
   const triggerToast = (msg: string) => {
@@ -160,12 +207,66 @@ export default function App() {
     triggerToast(`✓ ${formatCurrency(amount, settings.currencySymbol)} from UPI SMS logged!`);
   };
 
+  // Clipboard 1-Tap Confirm Action
+  const handleConfirmClipboardExpense = async () => {
+    if (!clipboardCandidate || !clipboardCandidate.amount) return;
+
+    if (settings.enableHaptics) {
+      try {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch {}
+    }
+
+    const newExpense: Expense = {
+      id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      amount: clipboardCandidate.amount,
+      categoryId: clipboardCandidate.suggestedCategory,
+      note: clipboardCandidate.merchant || 'UPI Transfer',
+      merchant: clipboardCandidate.merchant,
+      timestamp: Date.now(),
+      isMicroUpi: clipboardCandidate.amount <= 100,
+    };
+
+    const updated = [newExpense, ...expenses];
+    setExpenses(updated);
+    await saveExpenses(updated);
+
+    dismissedClipboardTexts.current.add(clipboardCandidate.rawText);
+    setClipboardCandidate(null);
+
+    triggerToast(`✓ ${formatCurrency(newExpense.amount, settings.currencySymbol)} auto-logged from clipboard!`);
+  };
+
+  const handleDismissClipboard = () => {
+    if (clipboardCandidate) {
+      dismissedClipboardTexts.current.add(clipboardCandidate.rawText);
+    }
+    setClipboardCandidate(null);
+  };
+
+  // Edit Expense Action
+  const handleUpdateExpense = async (updatedExpense: Expense) => {
+    const updated = expenses.map((e) =>
+      e.id === updatedExpense.id ? updatedExpense : e
+    );
+    setExpenses(updated);
+    await saveExpenses(updated);
+    triggerToast('Expense updated');
+  };
+
   // Delete Expense
   const handleDeleteExpense = async (id: string) => {
     const updated = expenses.filter((e) => e.id !== id);
     setExpenses(updated);
     await saveExpenses(updated);
     triggerToast('Expense removed');
+  };
+
+  // Save Custom Chips
+  const handleSaveChips = async (newChips: QuickChip[]) => {
+    setChips(newChips);
+    await saveQuickChips(newChips);
+    triggerToast('Speed dial chips updated');
   };
 
   // Update Settings
@@ -242,6 +343,17 @@ export default function App() {
         theme={settings.theme}
       />
 
+      {/* Clipboard Auto-Detect Prompt Banner */}
+      {clipboardCandidate && (
+        <ClipboardBanner
+          parsed={clipboardCandidate}
+          currencySymbol={settings.currencySymbol}
+          onConfirm={handleConfirmClipboardExpense}
+          onDismiss={handleDismissClipboard}
+          theme={settings.theme}
+        />
+      )}
+
       <ScrollView
         style={styles.mainScroll}
         showsVerticalScrollIndicator={false}
@@ -258,19 +370,28 @@ export default function App() {
           theme={settings.theme}
         />
 
-        {/* 1-Tap Speed Dial Bar (Chai, Auto, Kirana, Snacks) */}
-        <QuickDialBar
-          chips={chips}
-          onTapChip={handleTapChip}
-          onOpenCustomAdd={() => setShowQuickAdd(true)}
+        {/* 7-Day Spending Trend Chart */}
+        <WeeklyTrendChart
+          expenses={expenses}
           settings={settings}
           theme={settings.theme}
         />
 
-        {/* Expense List */}
+        {/* 1-Tap Speed Dial Bar (Chai, Auto, Kirana, Snacks, Custom) */}
+        <QuickDialBar
+          chips={chips}
+          onTapChip={handleTapChip}
+          onOpenCustomAdd={() => setShowQuickAdd(true)}
+          onOpenManageChips={() => setShowManageChips(true)}
+          settings={settings}
+          theme={settings.theme}
+        />
+
+        {/* Expense List with Search, Filter & Tap to Edit */}
         <ExpenseList
           expenses={filteredExpenses}
           onDeleteExpense={handleDeleteExpense}
+          onEditExpense={(exp) => setEditingExpense(exp)}
           onOpenQuickAdd={() => setShowQuickAdd(true)}
           settings={settings}
           theme={settings.theme}
@@ -315,6 +436,25 @@ export default function App() {
         visible={showInsights}
         onClose={() => setShowInsights(false)}
         expenses={expenses}
+        settings={settings}
+        theme={settings.theme}
+      />
+
+      <ManageChipsModal
+        visible={showManageChips}
+        onClose={() => setShowManageChips(false)}
+        chips={chips}
+        onSaveChips={handleSaveChips}
+        settings={settings}
+        theme={settings.theme}
+      />
+
+      <EditExpenseModal
+        visible={editingExpense !== null}
+        expense={editingExpense}
+        onClose={() => setEditingExpense(null)}
+        onUpdate={handleUpdateExpense}
+        onDelete={handleDeleteExpense}
         settings={settings}
         theme={settings.theme}
       />

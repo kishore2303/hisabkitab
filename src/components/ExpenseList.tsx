@@ -1,21 +1,22 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  FlatList,
+  TextInput,
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
-import { Expense, UserSettings } from '../types/expense';
+import { CategoryId, Expense, UserSettings } from '../types/expense';
 import { CATEGORIES } from '../constants/categories';
 import { formatCurrency, formatDateTime } from '../utils/formatters';
 
 interface ExpenseListProps {
   expenses: Expense[];
   onDeleteExpense: (id: string) => void;
+  onEditExpense: (expense: Expense) => void;
   onOpenQuickAdd: () => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
@@ -24,11 +25,34 @@ interface ExpenseListProps {
 export const ExpenseList: React.FC<ExpenseListProps> = ({
   expenses,
   onDeleteExpense,
+  onEditExpense,
   onOpenQuickAdd,
   settings,
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCatFilter, setSelectedCatFilter] = useState<CategoryId | 'all'>('all');
+
+  const filtered = useMemo(() => {
+    return expenses.filter((item) => {
+      const matchesCategory =
+        selectedCatFilter === 'all' || item.categoryId === selectedCatFilter;
+
+      if (!matchesCategory) return false;
+
+      if (!searchQuery.trim()) return true;
+
+      const q = searchQuery.toLowerCase();
+      const matchMerchant = (item.merchant || '').toLowerCase().includes(q);
+      const matchNote = (item.note || '').toLowerCase().includes(q);
+      const matchCategory = (CATEGORIES[item.categoryId]?.name || '')
+        .toLowerCase()
+        .includes(q);
+
+      return matchMerchant || matchNote || matchCategory;
+    });
+  }, [expenses, searchQuery, selectedCatFilter]);
 
   const confirmDelete = (id: string, label: string) => {
     Alert.alert(
@@ -45,137 +69,176 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     );
   };
 
-  if (expenses.length === 0) {
-    return (
-      <View style={styles.emptyContainer}>
-        <View
-          style={[
-            styles.emptyIconCircle,
-            { backgroundColor: colors.surfaceElevated },
-          ]}
-        >
-          <Ionicons name="receipt-outline" size={32} color={colors.textMuted} />
-        </View>
-        <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-          No expenses recorded
-        </Text>
-        <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
-          Tap any speed-dial button above or log your first UPI payment.
-        </Text>
-        <TouchableOpacity
-          style={[styles.emptyAddBtn, { backgroundColor: colors.accent }]}
-          onPress={onOpenQuickAdd}
-        >
-          <Text style={styles.emptyAddBtnText}>+ Add First Expense</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
   return (
     <View style={styles.container}>
+      {/* Header and Search */}
       <View style={styles.headerRow}>
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          RECENT TRANSACTIONS ({expenses.length})
+          RECENT TRANSACTIONS ({filtered.length})
         </Text>
       </View>
 
-      {expenses.map((item) => {
-        const cat = CATEGORIES[item.categoryId] || CATEGORIES.other;
-        const isMicro = item.amount <= 100;
-        const displayName =
-          item.merchant || item.note || cat.name || 'Expense';
-
-        return (
+      {/* Search Input Bar */}
+      {expenses.length > 0 && (
+        <View style={styles.searchContainer}>
           <View
-            key={item.id}
             style={[
-              styles.itemRow,
+              styles.searchBar,
               {
                 backgroundColor: colors.surface,
-                borderColor: colors.borderLight,
+                borderColor: colors.border,
               },
             ]}
           >
-            {/* Category Icon */}
-            <View
-              style={[
-                styles.iconBox,
-                { backgroundColor: cat.color + '20' },
-              ]}
+            <Ionicons name="search" size={16} color={colors.textMuted} />
+            <TextInput
+              style={[styles.searchInput, { color: colors.textPrimary }]}
+              placeholder="Search by merchant, note, or category..."
+              placeholderTextColor={colors.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* Empty State */}
+      {filtered.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <View
+            style={[
+              styles.emptyIconCircle,
+              { backgroundColor: colors.surfaceElevated },
+            ]}
+          >
+            <Ionicons name="receipt-outline" size={32} color={colors.textMuted} />
+          </View>
+          <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+            {searchQuery ? 'No matching expenses' : 'No expenses recorded'}
+          </Text>
+          <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+            {searchQuery
+              ? 'Try searching with a different term'
+              : 'Tap any speed-dial button above or log your first UPI payment.'}
+          </Text>
+          {!searchQuery && (
+            <TouchableOpacity
+              style={[styles.emptyAddBtn, { backgroundColor: colors.accent }]}
+              onPress={onOpenQuickAdd}
             >
-              <Ionicons
-                name={cat.icon as any}
-                size={20}
-                color={cat.color}
-              />
-            </View>
+              <Text style={styles.emptyAddBtnText}>+ Add First Expense</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ) : (
+        /* List of Expenses */
+        filtered.map((item) => {
+          const cat = CATEGORIES[item.categoryId] || CATEGORIES.other;
+          const isMicro = item.amount <= 100;
+          const displayName =
+            item.merchant || item.note || cat.name || 'Expense';
 
-            {/* Title & Metadata */}
-            <View style={styles.itemInfo}>
-              <View style={styles.topInfoRow}>
-                <Text
-                  style={[styles.itemTitle, { color: colors.textPrimary }]}
-                  numberOfLines={1}
-                >
-                  {displayName}
-                </Text>
-                {isMicro && (
-                  <View
-                    style={[
-                      styles.microBadge,
-                      { backgroundColor: colors.warningLight },
-                    ]}
-                  >
-                    <Ionicons name="flash" size={10} color={colors.warning} />
-                    <Text
-                      style={[
-                        styles.microBadgeText,
-                        { color: colors.warning },
-                      ]}
-                    >
-                      Micro UPI
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.bottomInfoRow}>
-                <Text style={[styles.itemDate, { color: colors.textMuted }]}>
-                  {formatDateTime(item.timestamp)}
-                </Text>
-                {item.note && item.merchant && (
-                  <Text
-                    style={[styles.itemNote, { color: colors.textSecondary }]}
-                    numberOfLines={1}
-                  >
-                    • {item.note}
-                  </Text>
-                )}
-              </View>
-            </View>
-
-            {/* Amount & Delete Action */}
-            <View style={styles.rightCol}>
-              <Text style={[styles.amountText, { color: colors.textPrimary }]}>
-                {formatCurrency(item.amount, settings.currencySymbol)}
-              </Text>
-
-              <TouchableOpacity
-                onPress={() => confirmDelete(item.id, displayName)}
-                style={styles.deleteBtn}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          return (
+            <TouchableOpacity
+              key={item.id}
+              style={[
+                styles.itemRow,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.borderLight,
+                },
+              ]}
+              onPress={() => onEditExpense(item)}
+              activeOpacity={0.7}
+            >
+              {/* Category Icon */}
+              <View
+                style={[
+                  styles.iconBox,
+                  { backgroundColor: cat.color + '20' },
+                ]}
               >
                 <Ionicons
-                  name="trash-outline"
-                  size={14}
-                  color={colors.textMuted}
+                  name={cat.icon as any}
+                  size={20}
+                  color={cat.color}
                 />
-              </TouchableOpacity>
-            </View>
-          </View>
-        );
-      })}
+              </View>
+
+              {/* Title & Metadata */}
+              <View style={styles.itemInfo}>
+                <View style={styles.topInfoRow}>
+                  <Text
+                    style={[styles.itemTitle, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                  >
+                    {displayName}
+                  </Text>
+                  {isMicro && (
+                    <View
+                      style={[
+                        styles.microBadge,
+                        { backgroundColor: colors.warningLight },
+                      ]}
+                    >
+                      <Ionicons name="flash" size={10} color={colors.warning} />
+                      <Text
+                        style={[
+                          styles.microBadgeText,
+                          { color: colors.warning },
+                        ]}
+                      >
+                        Micro UPI
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.bottomInfoRow}>
+                  <Text style={[styles.itemDate, { color: colors.textMuted }]}>
+                    {formatDateTime(item.timestamp)}
+                  </Text>
+                  {item.note && item.merchant && (
+                    <Text
+                      style={[styles.itemNote, { color: colors.textSecondary }]}
+                      numberOfLines={1}
+                    >
+                      • {item.note}
+                    </Text>
+                  )}
+                </View>
+              </View>
+
+              {/* Amount & Delete Action */}
+              <View style={styles.rightCol}>
+                <Text style={[styles.amountText, { color: colors.textPrimary }]}>
+                  {formatCurrency(item.amount, settings.currencySymbol)}
+                </Text>
+
+                <TouchableOpacity
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    confirmDelete(item.id, displayName);
+                  }}
+                  style={styles.deleteBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={14}
+                    color={colors.textMuted}
+                  />
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          );
+        })
+      )}
     </View>
   );
 };
@@ -187,13 +250,29 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   headerRow: {
-    marginBottom: 10,
+    marginBottom: 8,
     paddingHorizontal: 2,
   },
   sectionTitle: {
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
+  },
+  searchContainer: {
+    marginBottom: 10,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
   },
   itemRow: {
     flexDirection: 'row',
@@ -264,7 +343,7 @@ const styles = StyleSheet.create({
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 48,
+    paddingVertical: 36,
     paddingHorizontal: 24,
   },
   emptyIconCircle: {

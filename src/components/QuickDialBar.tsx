@@ -16,6 +16,7 @@ interface QuickDialBarProps {
   chips: QuickChip[];
   onTapChip: (chip: QuickChip) => void;
   onOpenCustomAdd: () => void;
+  onOpenManageChips: () => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
@@ -24,6 +25,7 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
   chips,
   onTapChip,
   onOpenCustomAdd,
+  onOpenManageChips,
   settings,
   theme = 'dark',
 }) => {
@@ -46,14 +48,24 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
         <View style={styles.titleRow}>
           <Ionicons name="flash-outline" size={14} color={colors.accent} />
           <Text style={[styles.title, { color: colors.textSecondary }]}>
-            1-TAP UPI SPEED DIAL
+            1-TAP SPEED DIAL
           </Text>
         </View>
-        <TouchableOpacity onPress={onOpenCustomAdd} activeOpacity={0.7}>
-          <Text style={[styles.customAction, { color: colors.accent }]}>
-            + Custom Amount
-          </Text>
-        </TouchableOpacity>
+
+        <View style={styles.actionsRow}>
+          <TouchableOpacity onPress={onOpenManageChips} style={styles.editAction}>
+            <Ionicons name="options-outline" size={14} color={colors.textSecondary} />
+            <Text style={[styles.actionText, { color: colors.textSecondary }]}>
+              Edit
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={onOpenCustomAdd} activeOpacity={0.7}>
+            <Text style={[styles.customAction, { color: colors.accent }]}>
+              + Custom
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -129,6 +141,20 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  editAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  actionText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   customAction: {
     fontSize: 12,
