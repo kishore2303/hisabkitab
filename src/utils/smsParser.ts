@@ -161,6 +161,7 @@ export function parseIndianFinancialSms(text: string): ParsedSmsResult | null {
     if (
       fullText.includes('tea') ||
       fullText.includes('chai') ||
+      fullText.includes('coffee') ||
       fullText.includes('cafe') ||
       fullText.includes('swiggy') ||
       fullText.includes('zomato') ||
@@ -169,8 +170,13 @@ export function parseIndianFinancialSms(text: string): ParsedSmsResult | null {
       fullText.includes('hotel') ||
       fullText.includes('kitchen') ||
       fullText.includes('bakery') ||
-      fullText.includes('coffee') ||
-      fullText.includes('tiffin')
+      fullText.includes('tiffin') ||
+      fullText.includes('bhavan') ||
+      fullText.includes('darshini') ||
+      fullText.includes('mess') ||
+      fullText.includes('biryani') ||
+      fullText.includes('coconut') ||
+      fullText.includes('elaneer')
     ) {
       suggestedCategory = 'food';
     } else if (
@@ -194,7 +200,18 @@ export function parseIndianFinancialSms(text: string): ParsedSmsResult | null {
       fullText.includes('dmart') ||
       fullText.includes('supermarket') ||
       fullText.includes('kirana') ||
-      fullText.includes('grocery')
+      fullText.includes('grocery') ||
+      fullText.includes('veggie') ||
+      fullText.includes('vegetable') ||
+      fullText.includes('fruits') ||
+      fullText.includes('hopcoms') ||
+      fullText.includes('bazaar') ||
+      fullText.includes('market') ||
+      fullText.includes('milk') ||
+      fullText.includes('nandini') ||
+      fullText.includes('aavin') ||
+      fullText.includes('heritage') ||
+      fullText.includes('milma')
     ) {
       suggestedCategory = 'groceries';
     } else if (

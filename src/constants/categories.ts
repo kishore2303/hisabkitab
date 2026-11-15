@@ -3,7 +3,7 @@ import { Category, QuickChip } from '../types/expense';
 export const CATEGORIES: Record<string, Category> = {
   food: {
     id: 'food',
-    name: 'Food & Chai',
+    name: 'Food & Coffee',
     icon: 'cafe',
     color: '#F59E0B', // Amber
   },
@@ -15,7 +15,7 @@ export const CATEGORIES: Record<string, Category> = {
   },
   groceries: {
     id: 'groceries',
-    name: 'Groceries',
+    name: 'Groceries & Veggies',
     icon: 'cart',
     color: '#10B981', // Emerald
   },
@@ -45,7 +45,7 @@ export const CATEGORIES: Record<string, Category> = {
   },
   income: {
     id: 'income',
-    name: 'Credit / Income',
+    name: 'Refund / Inflow',
     icon: 'wallet',
     color: '#10B981', // Green
   },
@@ -59,30 +59,44 @@ export const CATEGORIES: Record<string, Category> = {
 
 export const DEFAULT_QUICK_CHIPS: QuickChip[] = [
   {
-    id: 'chip-chai',
-    label: 'Chai / Cutting',
-    amount: 10,
+    id: 'chip-coffee',
+    label: 'Coffee / Tea',
+    amount: 15,
     categoryId: 'food',
     icon: 'cafe',
   },
   {
     id: 'chip-auto',
     label: 'Auto / Metro',
-    amount: 30,
+    amount: 35,
     categoryId: 'commute',
     icon: 'car-sport',
   },
   {
-    id: 'chip-snack',
-    label: 'Snack / Coconut',
-    amount: 50,
-    categoryId: 'food',
-    icon: 'fast-food',
+    id: 'chip-veggies',
+    label: 'Weekly Veggies',
+    amount: 250,
+    categoryId: 'groceries',
+    icon: 'nutrition',
   },
   {
-    id: 'chip-kirana',
-    label: 'Kirana / Milk',
-    amount: 100,
+    id: 'chip-milk',
+    label: 'Milk Packet',
+    amount: 35,
+    categoryId: 'groceries',
+    icon: 'basket',
+  },
+  {
+    id: 'chip-coconut',
+    label: 'Tender Coconut',
+    amount: 50,
+    categoryId: 'food',
+    icon: 'leaf',
+  },
+  {
+    id: 'chip-blinkit',
+    label: 'Blinkit / Zepto',
+    amount: 120,
     categoryId: 'groceries',
     icon: 'cart',
   },

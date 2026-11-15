@@ -47,8 +47,8 @@ export const EveningSweepModal: React.FC<EveningSweepModalProps> = ({
   // Base sweep items combining quick chips + common everyday essentials
   const [items, setItems] = useState<SweepItem[]>([
     {
-      id: 'sw-chai',
-      label: 'Chai / Coffee & Snack',
+      id: 'sw-coffee',
+      label: 'Filter Coffee / Tea & Snack',
       amount: 15,
       categoryId: 'food',
       icon: 'cafe',
@@ -56,7 +56,7 @@ export const EveningSweepModal: React.FC<EveningSweepModalProps> = ({
     },
     {
       id: 'sw-auto',
-      label: 'Auto / Metro / Travel',
+      label: 'Auto / Metro / Rapido',
       amount: 35,
       categoryId: 'commute',
       icon: 'car-sport',
@@ -64,26 +64,34 @@ export const EveningSweepModal: React.FC<EveningSweepModalProps> = ({
     },
     {
       id: 'sw-lunch',
-      label: 'Lunch / Meal Thali',
-      amount: 160,
+      label: 'Meals / Tiffin / Lunch',
+      amount: 150,
       categoryId: 'food',
       icon: 'fast-food',
       selected: false,
     },
     {
+      id: 'sw-veggies',
+      label: 'Weekly Veggies & Fruits',
+      amount: 250,
+      categoryId: 'groceries',
+      icon: 'nutrition',
+      selected: false,
+    },
+    {
       id: 'sw-coconut',
-      label: 'Tender Coconut / Refreshment',
+      label: 'Tender Coconut / Fresh Juice',
       amount: 50,
       categoryId: 'food',
       icon: 'leaf',
       selected: false,
     },
     {
-      id: 'sw-kirana',
-      label: 'Evening Milk & Groceries',
-      amount: 75,
+      id: 'sw-milk',
+      label: 'Milk Packet & Groceries',
+      amount: 45,
       categoryId: 'groceries',
-      icon: 'cart',
+      icon: 'basket',
       selected: false,
     },
     {

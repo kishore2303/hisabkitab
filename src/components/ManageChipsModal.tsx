@@ -25,12 +25,14 @@ interface ManageChipsModalProps {
 }
 
 const PRESET_IDEAS = [
-  { label: 'Tender Coconut', amount: 40, categoryId: 'food' as CategoryId, icon: 'leaf' },
+  { label: 'Weekly Veggies', amount: 250, categoryId: 'groceries' as CategoryId, icon: 'nutrition' },
+  { label: 'Filter Coffee', amount: 20, categoryId: 'food' as CategoryId, icon: 'cafe' },
+  { label: 'Tender Coconut', amount: 50, categoryId: 'food' as CategoryId, icon: 'leaf' },
+  { label: 'Milk Packet', amount: 35, categoryId: 'groceries' as CategoryId, icon: 'basket' },
+  { label: 'Auto Rickshaw', amount: 45, categoryId: 'commute' as CategoryId, icon: 'car-sport' },
   { label: 'Rapido Bike', amount: 35, categoryId: 'commute' as CategoryId, icon: 'bicycle' },
-  { label: 'Filter Coffee', amount: 25, categoryId: 'food' as CategoryId, icon: 'cafe' },
-  { label: 'Milk Pouch', amount: 28, categoryId: 'groceries' as CategoryId, icon: 'basket' },
+  { label: 'Meals / Tiffin', amount: 150, categoryId: 'food' as CategoryId, icon: 'fast-food' },
   { label: 'Parking Fee', amount: 20, categoryId: 'commute' as CategoryId, icon: 'car' },
-  { label: 'Water Bottle', amount: 20, categoryId: 'food' as CategoryId, icon: 'water' },
 ];
 
 export const ManageChipsModal: React.FC<ManageChipsModalProps> = ({
