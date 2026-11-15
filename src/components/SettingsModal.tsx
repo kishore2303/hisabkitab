@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
-import { Expense, UserSettings } from '../types/expense';
+import { Expense, ReminderFrequency, UserSettings } from '../types/expense';
 import { exportExpensesToCsv } from '../utils/storage';
 
 interface SettingsModalProps {
@@ -59,6 +59,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     settings.currencySymbol
   );
   const [haptics, setHaptics] = useState(settings.enableHaptics);
+  const [reminderFreq, setReminderFreq] = useState<ReminderFrequency>(
+    settings.reminderFrequency || '3x_daily'
+  );
   const [csvPreview, setCsvPreview] = useState<string | null>(null);
 
   const handleSaveSettings = () => {
@@ -68,6 +71,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       monthlyBudget: parsedBudget,
       currencySymbol: selectedCurrency,
       enableHaptics: haptics,
+      reminderFrequency: reminderFreq,
     });
     onClose();
   };
@@ -299,6 +303,102 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   placeholder="25000"
                   placeholderTextColor={colors.textMuted}
                 />
+              </View>
+
+              {/* Reminder Cadence */}
+              <View style={styles.settingSection}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  LOGGING REMINDERS & ALERTS
+                </Text>
+                <View style={styles.reminderOptionsCol}>
+                  {[
+                    {
+                      id: '3x_daily' as ReminderFrequency,
+                      title: '3x / Day (Paced)',
+                      subtitle: '11:00 AM coffee • 3:00 PM lunch • 9:00 PM wrap-up',
+                      badge: 'Recommended',
+                      icon: 'notifications',
+                    },
+                    {
+                      id: 'evening_only' as ReminderFrequency,
+                      title: '1x Bedtime Sweep Only',
+                      subtitle: '9:00 PM evening 30-sec wrap-up ritual (Zero daytime alerts)',
+                      icon: 'moon',
+                    },
+                    {
+                      id: 'off' as ReminderFrequency,
+                      title: 'Silent / Off',
+                      subtitle: 'No reminder pings. Log expenses manually whenever you want',
+                      icon: 'notifications-off',
+                    },
+                  ].map((opt) => {
+                    const isSelected = reminderFreq === opt.id;
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        style={[
+                          styles.reminderCard,
+                          {
+                            backgroundColor: isSelected ? colors.accentLight : colors.surfaceElevated,
+                            borderColor: isSelected ? colors.accent : colors.border,
+                          },
+                        ]}
+                        onPress={() => setReminderFreq(opt.id)}
+                        activeOpacity={0.7}
+                      >
+                        <View style={styles.reminderCardLeft}>
+                          <View
+                            style={[
+                              styles.reminderIconWrap,
+                              { backgroundColor: isSelected ? colors.accent : colors.borderLight },
+                            ]}
+                          >
+                            <Ionicons
+                              name={opt.icon as any}
+                              size={16}
+                              color={isSelected ? '#FFFFFF' : colors.textSecondary}
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <View style={styles.reminderTitleRow}>
+                              <Text
+                                style={[
+                                  styles.reminderCardTitle,
+                                  {
+                                    color: colors.textPrimary,
+                                    fontWeight: isSelected ? '800' : '600',
+                                  },
+                                ]}
+                              >
+                                {opt.title}
+                              </Text>
+                              {opt.badge && (
+                                <View style={[styles.recBadge, { backgroundColor: colors.accent }]}>
+                                  <Text style={styles.recBadgeText}>{opt.badge}</Text>
+                                </View>
+                              )}
+                            </View>
+                            <Text style={[styles.reminderCardSub, { color: colors.textMuted }]}>
+                              {opt.subtitle}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View
+                          style={[
+                            styles.radioCircle,
+                            {
+                              borderColor: isSelected ? colors.accent : colors.border,
+                              backgroundColor: isSelected ? colors.accent : 'transparent',
+                            },
+                          ]}
+                        >
+                          {isSelected && <View style={styles.radioInner} />}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
 
               {/* Haptic Toggle */}
@@ -551,5 +651,68 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
+  },
+  reminderOptionsCol: {
+    gap: 8,
+  },
+  reminderCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
+  },
+  reminderCardLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    marginRight: 8,
+  },
+  reminderIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reminderTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  reminderCardTitle: {
+    fontSize: 13,
+  },
+  recBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+  },
+  recBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  reminderCardSub: {
+    fontSize: 10,
+    marginTop: 2,
+    lineHeight: 14,
+  },
+  radioCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioInner: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FFFFFF',
   },
 });

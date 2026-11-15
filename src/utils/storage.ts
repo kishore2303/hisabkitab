@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   dailyMicroBudget: 300,
   enableHaptics: true,
   theme: 'dark',
+  reminderFrequency: '3x_daily',
 };
 
 const SEED_EXPENSES: Expense[] = [
@@ -170,7 +171,12 @@ export async function loadSettings(): Promise<UserSettings> {
   try {
     const json = await AsyncStorage.getItem(SETTINGS_KEY);
     if (!json) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(json) };
+    const parsed = JSON.parse(json);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      reminderFrequency: parsed.reminderFrequency || '3x_daily',
+    };
   } catch (err) {
     console.error('Failed to load settings', err);
     return DEFAULT_SETTINGS;

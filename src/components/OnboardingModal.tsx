@@ -12,13 +12,17 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { HabitProfileId, UserSettings } from '../types/expense';
+import { HabitProfileId, ReminderFrequency, UserSettings } from '../types/expense';
 import { HABIT_OPTIONS } from '../constants/habits';
 import { formatCurrency } from '../utils/formatters';
 
 interface OnboardingModalProps {
   visible: boolean;
-  onComplete: (selectedHabits: HabitProfileId[], monthlyBudget: number) => void;
+  onComplete: (
+    selectedHabits: HabitProfileId[],
+    monthlyBudget: number,
+    reminderFrequency: ReminderFrequency
+  ) => void;
   onSkip: () => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
@@ -79,6 +83,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const [chosenBudget, setChosenBudget] = useState<number>(settings.monthlyBudget || 25000);
   const [customInput, setCustomInput] = useState<string>('');
   const [isCustomMode, setIsCustomMode] = useState<boolean>(false);
+
+  // Selected reminder frequency (default: 3x_daily)
+  const [reminderFreq, setReminderFreq] = useState<ReminderFrequency>(
+    settings.reminderFrequency || '3x_daily'
+  );
 
   // Remaining days calculation for live daily runway preview
   const now = new Date();
@@ -145,7 +154,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch {}
     }
-    onComplete(selectedHabits, chosenBudget);
+    onComplete(selectedHabits, chosenBudget, reminderFreq);
   };
 
   return (
@@ -487,6 +496,87 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       We'll keep you on track every day so you never run out before month end.
                     </Text>
                   </View>
+
+                  {/* Reminder Cadence Selection */}
+                  <View
+                    style={[
+                      styles.runwayBox,
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={styles.runwayTitleRow}>
+                      <Ionicons name="notifications-outline" size={14} color={colors.accent} />
+                      <Text style={[styles.runwayTitle, { color: colors.textPrimary }]}>
+                        Reminder Frequency
+                      </Text>
+                    </View>
+                    <Text style={[styles.reminderSubtitle, { color: colors.textMuted }]}>
+                      Choose how often Paisa pings you to log expenses:
+                    </Text>
+
+                    <View style={styles.reminderPillsRow}>
+                      {[
+                        {
+                          id: '3x_daily' as ReminderFrequency,
+                          label: '3x / Day',
+                          sub: '11am • 3pm • 9pm',
+                          rec: true,
+                        },
+                        {
+                          id: 'evening_only' as ReminderFrequency,
+                          label: '1x Evening',
+                          sub: '9pm wrap-up',
+                          rec: false,
+                        },
+                        {
+                          id: 'off' as ReminderFrequency,
+                          label: 'Silent',
+                          sub: 'No pings',
+                          rec: false,
+                        },
+                      ].map((rf) => {
+                        const isSel = reminderFreq === rf.id;
+                        return (
+                          <TouchableOpacity
+                            key={rf.id}
+                            style={[
+                              styles.reminderPillBtn,
+                              {
+                                backgroundColor: isSel ? colors.accent : colors.surface,
+                                borderColor: isSel ? colors.accent : colors.border,
+                              },
+                            ]}
+                            onPress={() => setReminderFreq(rf.id)}
+                            activeOpacity={0.7}
+                          >
+                            <Text
+                              style={[
+                                styles.reminderPillLabel,
+                                {
+                                  color: isSel ? '#FFFFFF' : colors.textPrimary,
+                                  fontWeight: isSel ? '800' : '600',
+                                },
+                              ]}
+                            >
+                              {rf.label}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.reminderPillSub,
+                                {
+                                  color: isSel
+                                    ? 'rgba(255,255,255,0.8)'
+                                    : colors.textMuted,
+                                },
+                              ]}
+                            >
+                              {rf.sub}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
                 </ScrollView>
 
                 <View style={styles.bottomBar}>
@@ -744,5 +834,31 @@ const styles = StyleSheet.create({
   skipText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  reminderSubtitle: {
+    fontSize: 11,
+    marginTop: 2,
+    marginBottom: 8,
+  },
+  reminderPillsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  reminderPillBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+  },
+  reminderPillLabel: {
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  reminderPillSub: {
+    fontSize: 9,
+    marginTop: 2,
+    textAlign: 'center',
   },
 });

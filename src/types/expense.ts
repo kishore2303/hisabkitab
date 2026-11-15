@@ -58,6 +58,8 @@ export interface QuickChip {
 
 export type TimeFilter = 'today' | 'week' | 'month' | 'all';
 
+export type ReminderFrequency = '3x_daily' | 'evening_only' | 'off';
+
 export interface UserSettings {
   currencySymbol: string;
   currencyCode: string;
@@ -65,6 +67,7 @@ export interface UserSettings {
   dailyMicroBudget: number;
   enableHaptics: boolean;
   theme: 'dark' | 'light';
+  reminderFrequency: ReminderFrequency;
 }
 
 export interface StreakData {

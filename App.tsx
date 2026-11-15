@@ -26,6 +26,7 @@ import {
   StreakData,
   SavedImpulse,
   HabitProfileId,
+  ReminderFrequency,
 } from './src/types/expense';
 import { THEME } from './src/constants/theme';
 import {
@@ -197,15 +198,17 @@ export default function App() {
   // Habit & Budget Personalization Finish
   const handleCompleteOnboarding = async (
     selectedHabits: HabitProfileId[],
-    monthlyBudget: number
+    monthlyBudget: number,
+    reminderFrequency: ReminderFrequency
   ) => {
     const tailoredChips = generateChipsFromHabits(selectedHabits);
     setChips(tailoredChips);
     await saveQuickChips(tailoredChips);
 
-    const updatedSettings = {
+    const updatedSettings: UserSettings = {
       ...settings,
       monthlyBudget,
+      reminderFrequency,
     };
     setSettings(updatedSettings);
     await saveSettings(updatedSettings);
@@ -213,7 +216,7 @@ export default function App() {
     await setOnboardingCompleted(true);
     setShowOnboarding(false);
     triggerToast(
-      `⚡ Limit set to ${formatCurrency(monthlyBudget, settings.currencySymbol)}/mo & Speed Dial tailored!`
+      `⚡ Limit set to ${formatCurrency(monthlyBudget, settings.currencySymbol)}/mo & 1-Tap Speed Dial tailored!`
     );
   };
 

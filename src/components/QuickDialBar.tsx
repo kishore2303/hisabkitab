@@ -11,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
 import { QuickChip, UserSettings } from '../types/expense';
 import { CATEGORIES } from '../constants/categories';
+import { formatCurrency } from '../utils/formatters';
 
 interface QuickDialBarProps {
   chips: QuickChip[];
@@ -34,19 +35,25 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
   const handlePress = (chip: QuickChip) => {
     if (settings.enableHaptics) {
       try {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       } catch {
-        // Haptics fallback on web/unsupported
+        // Haptics fallback on web
       }
     }
     onTapChip(chip);
   };
 
+  // Top 4 prominent cards
+  const top4Chips = chips.slice(0, 4);
+  // Remaining secondary chips
+  const secondaryChips = chips.slice(4);
+
   return (
     <View style={styles.container}>
+      {/* Header */}
       <View style={styles.headerRow}>
         <View style={styles.titleRow}>
-          <Ionicons name="flash-outline" size={14} color={colors.accent} />
+          <Ionicons name="flash" size={14} color={colors.accent} />
           <Text style={[styles.title, { color: colors.textSecondary }]}>
             1-TAP SPEED DIAL
           </Text>
@@ -54,9 +61,9 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
 
         <View style={styles.actionsRow}>
           <TouchableOpacity onPress={onOpenManageChips} style={styles.editAction}>
-            <Ionicons name="options-outline" size={14} color={colors.textSecondary} />
+            <Ionicons name="options-outline" size={13} color={colors.textSecondary} />
             <Text style={[styles.actionText, { color: colors.textSecondary }]}>
-              Edit
+              Customize
             </Text>
           </TouchableOpacity>
 
@@ -68,18 +75,15 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
         </View>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollList}
-      >
-        {chips.map((chip) => {
+      {/* PROMINENT 2x2 GRID FOR TOP 4 HABITS */}
+      <View style={styles.gridContainer}>
+        {top4Chips.map((chip) => {
           const category = CATEGORIES[chip.categoryId] || CATEGORIES.other;
           return (
             <TouchableOpacity
               key={chip.id}
               style={[
-                styles.chipBtn,
+                styles.gridCard,
                 {
                   backgroundColor: colors.surface,
                   borderColor: colors.border,
@@ -88,41 +92,90 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
               onPress={() => handlePress(chip)}
               activeOpacity={0.65}
             >
-              <View
-                style={[
-                  styles.iconWrap,
-                  { backgroundColor: category.color + '22' },
-                ]}
-              >
-                <Ionicons
-                  name={category.icon as any}
-                  size={16}
-                  color={category.color}
-                />
+              <View style={styles.cardTopRow}>
+                <View
+                  style={[
+                    styles.iconBox,
+                    { backgroundColor: category.color + '22' },
+                  ]}
+                >
+                  <Ionicons
+                    name={chip.icon as any || category.icon as any}
+                    size={18}
+                    color={category.color}
+                  />
+                </View>
+                <View style={[styles.tapPill, { backgroundColor: colors.surfaceElevated }]}>
+                  <Text style={[styles.tapPillText, { color: colors.textMuted }]}>
+                    1-Tap
+                  </Text>
+                </View>
               </View>
-              <View style={styles.chipTextCol}>
+
+              <View style={styles.cardBottomCol}>
                 <Text
-                  style={[styles.chipLabel, { color: colors.textPrimary }]}
+                  style={[styles.chipAmount, { color: colors.textPrimary }]}
+                  numberOfLines={1}
+                >
+                  {formatCurrency(chip.amount, settings.currencySymbol)}
+                </Text>
+                <Text
+                  style={[styles.chipLabel, { color: colors.textSecondary }]}
                   numberOfLines={1}
                 >
                   {chip.label}
-                </Text>
-                <Text style={[styles.chipAmount, { color: colors.accent }]}>
-                  {settings.currencySymbol}
-                  {chip.amount}
                 </Text>
               </View>
             </TouchableOpacity>
           );
         })}
-      </ScrollView>
+      </View>
+
+      {/* SECONDARY CHIPS STRIP (IF ANY) */}
+      {secondaryChips.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.secondaryList}
+        >
+          {secondaryChips.map((chip) => {
+            const category = CATEGORIES[chip.categoryId] || CATEGORIES.other;
+            return (
+              <TouchableOpacity
+                key={chip.id}
+                style={[
+                  styles.secondaryChipBtn,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+                onPress={() => handlePress(chip)}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name={chip.icon as any || category.icon as any}
+                  size={14}
+                  color={category.color}
+                />
+                <Text style={[styles.secondaryChipLabel, { color: colors.textPrimary }]}>
+                  {chip.label}
+                </Text>
+                <Text style={[styles.secondaryChipAmount, { color: colors.accent }]}>
+                  {formatCurrency(chip.amount, settings.currencySymbol)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    marginTop: 18,
+    marginTop: 16,
     paddingHorizontal: 16,
   },
   headerRow: {
@@ -135,11 +188,11 @@ const styles = StyleSheet.create({
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
   title: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
     letterSpacing: 0.8,
   },
   actionsRow: {
@@ -153,44 +206,83 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   actionText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
   },
   customAction: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
-  scrollList: {
-    gap: 10,
-    paddingRight: 16,
-  },
-  chipBtn: {
+  gridContainer: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    minWidth: 130,
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
   },
-  iconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  gridCard: {
+    width: '48.5%',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 13,
+    justifyContent: 'space-between',
+    minHeight: 96,
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  iconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipTextCol: {
-    flexShrink: 1,
+  tapPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+  },
+  tapPillText: {
+    fontSize: 9,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  cardBottomCol: {
+    gap: 2,
+  },
+  chipAmount: {
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: -0.5,
   },
   chipLabel: {
     fontSize: 12,
     fontWeight: '600',
   },
-  chipAmount: {
-    fontSize: 14,
+  secondaryList: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    paddingRight: 16,
+  },
+  secondaryChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  secondaryChipLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  secondaryChipAmount: {
+    fontSize: 11,
     fontWeight: '800',
-    marginTop: 1,
   },
 });
