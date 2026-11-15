@@ -72,6 +72,7 @@ import { SavedImpulseModal } from './src/components/SavedImpulseModal';
 import { CatchUpBanner } from './src/components/CatchUpBanner';
 import { OnboardingModal } from './src/components/OnboardingModal';
 import { QuickAdjustModal } from './src/components/QuickAdjustModal';
+import { MarketRunModal } from './src/components/MarketRunModal';
 
 export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -100,6 +101,7 @@ export default function App() {
   const [showSavedVault, setShowSavedVault] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [adjustingChip, setAdjustingChip] = useState<QuickChip | null>(null);
+  const [showMarketRun, setShowMarketRun] = useState(false);
 
   // Clipboard Auto-Detection
   const [clipboardCandidate, setClipboardCandidate] = useState<ParsedSmsResult | null>(null);
@@ -267,6 +269,48 @@ export default function App() {
 
     setAdjustingChip(null);
     triggerToast(`✓ -${formatCurrency(amount, settings.currencySymbol)} ${chip.label} logged!`);
+  };
+
+  const handleConfirmMarketRun = async (
+    total: number,
+    items: { id: string; amount: number; label: string }[],
+    consolidate: boolean
+  ) => {
+    if (consolidate) {
+      const summary = items.map((i) => `${i.label} (₹${i.amount})`).join(', ');
+      const newExpense: Expense = {
+        id: `exp-${Date.now()}`,
+        type: 'expense',
+        amount: total,
+        categoryId: 'groceries',
+        note: `Sunday Veggie Market (${items.length} stalls: ${summary})`,
+        merchant: 'Sunday Veggie Market',
+        timestamp: Date.now(),
+        isMicroUpi: false,
+      };
+      const updated = [newExpense, ...expenses];
+      setExpenses(updated);
+      await saveExpenses(updated);
+    } else {
+      const newExpenses: Expense[] = items.map((item, idx) => ({
+        id: `exp-${Date.now()}-${idx}`,
+        type: 'expense',
+        amount: item.amount,
+        categoryId: 'groceries',
+        note: item.label,
+        merchant: `Veggie Stall: ${item.label}`,
+        timestamp: Date.now() - idx * 1000 * 60,
+        isMicroUpi: item.amount <= 100,
+      }));
+      const updated = [...newExpenses, ...expenses];
+      setExpenses(updated);
+      await saveExpenses(updated);
+    }
+    await updateStreakOnActive();
+    setShowMarketRun(false);
+    triggerToast(
+      `✓ Logged ${formatCurrency(total, settings.currencySymbol)} Sunday Veggie Market (${items.length} stalls)!`
+    );
   };
 
   // Custom Numpad Add Action
@@ -595,6 +639,7 @@ export default function App() {
           onTapChip={handleTapChip}
           onOpenCustomAdd={() => setShowQuickAdd(true)}
           onOpenManageChips={() => setShowManageChips(true)}
+          onOpenMarketRun={() => setShowMarketRun(true)}
           settings={settings}
           theme={settings.theme}
         />
@@ -633,6 +678,15 @@ export default function App() {
         onClose={() => setAdjustingChip(null)}
         chip={adjustingChip}
         onConfirm={handleConfirmAdjustChip}
+        onOpenMarketRun={() => setShowMarketRun(true)}
+        settings={settings}
+        theme={settings.theme}
+      />
+
+      <MarketRunModal
+        visible={showMarketRun}
+        onClose={() => setShowMarketRun(false)}
+        onConfirmMarketRun={handleConfirmMarketRun}
         settings={settings}
         theme={settings.theme}
       />

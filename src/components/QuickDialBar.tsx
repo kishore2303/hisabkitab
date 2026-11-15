@@ -18,6 +18,7 @@ interface QuickDialBarProps {
   onTapChip: (chip: QuickChip) => void;
   onOpenCustomAdd: () => void;
   onOpenManageChips: () => void;
+  onOpenMarketRun?: () => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
@@ -27,6 +28,7 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
   onTapChip,
   onOpenCustomAdd,
   onOpenManageChips,
+  onOpenMarketRun,
   settings,
   theme = 'dark',
 }) => {
@@ -60,6 +62,15 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
         </View>
 
         <View style={styles.actionsRow}>
+          {onOpenMarketRun && (
+            <TouchableOpacity onPress={onOpenMarketRun} style={styles.editAction} activeOpacity={0.7}>
+              <Ionicons name="cart-outline" size={13} color={colors.safe} />
+              <Text style={[styles.actionText, { color: colors.safe, fontWeight: '700' }]}>
+                Market
+              </Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity onPress={onOpenManageChips} style={styles.editAction}>
             <Ionicons name="options-outline" size={13} color={colors.textSecondary} />
             <Text style={[styles.actionText, { color: colors.textSecondary }]}>

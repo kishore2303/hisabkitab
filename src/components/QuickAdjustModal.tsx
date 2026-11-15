@@ -24,6 +24,7 @@ interface QuickAdjustModalProps {
     updateDefault: boolean,
     newDefaultUnitPrice?: number
   ) => void;
+  onOpenMarketRun?: () => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
@@ -33,6 +34,7 @@ export const QuickAdjustModal: React.FC<QuickAdjustModalProps> = ({
   onClose,
   chip,
   onConfirm,
+  onOpenMarketRun,
   settings,
   theme = 'dark',
 }) => {
@@ -500,6 +502,39 @@ export const QuickAdjustModal: React.FC<QuickAdjustModalProps> = ({
             {/* Contextual Quick Price Pills / Multipliers */}
             {renderQuickPills()}
 
+            {/* Sunday Market Run Shortcut for Veggies & Groceries */}
+            {onOpenMarketRun &&
+              (chip.categoryId === 'groceries' ||
+                chip.label.toLowerCase().includes('veggie')) && (
+                <TouchableOpacity
+                  style={[
+                    styles.marketRunShortcut,
+                    {
+                      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                      borderColor: colors.safe,
+                    },
+                  ]}
+                  onPress={() => {
+                    onClose();
+                    onOpenMarketRun();
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.marketRunShortcutLeft}>
+                    <Ionicons name="cart" size={15} color={colors.safe} />
+                    <Text
+                      style={[
+                        styles.marketRunShortcutText,
+                        { color: colors.safe },
+                      ]}
+                    >
+                      Multiple Stalls? Open Sunday Market Run Mode
+                    </Text>
+                  </View>
+                  <Ionicons name="arrow-forward" size={14} color={colors.safe} />
+                </TouchableOpacity>
+              )}
+
             {/* Numpad for entering unit price */}
             <View style={styles.numpadContainer}>
               {numpadKeys.map((row, rIdx) => (
@@ -769,6 +804,25 @@ const styles = StyleSheet.create({
   stepBtnText: {
     fontSize: 11,
     fontWeight: '600',
+  },
+  marketRunShortcut: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  marketRunShortcutLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  marketRunShortcutText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   numpadContainer: {
     gap: 8,
