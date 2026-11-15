@@ -23,6 +23,8 @@ import {
   UserSettings,
   CategoryId,
   TransactionType,
+  StreakData,
+  SavedImpulse,
 } from './src/types/expense';
 import { THEME } from './src/constants/theme';
 import {
@@ -33,6 +35,12 @@ import {
   saveSettings,
   loadQuickChips,
   saveQuickChips,
+  loadStreak,
+  recordDailyActive,
+  loadSavedImpulses,
+  addSavedImpulse,
+  getTodayString,
+  getYesterdayString,
 } from './src/utils/storage';
 import {
   isSameDay,
@@ -54,6 +62,9 @@ import { SettingsModal } from './src/components/SettingsModal';
 import { ManageChipsModal } from './src/components/ManageChipsModal';
 import { EditExpenseModal } from './src/components/EditExpenseModal';
 import { ClipboardBanner } from './src/components/ClipboardBanner';
+import { EveningSweepModal } from './src/components/EveningSweepModal';
+import { SavedImpulseModal } from './src/components/SavedImpulseModal';
+import { CatchUpBanner } from './src/components/CatchUpBanner';
 
 export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -61,12 +72,24 @@ export default function App() {
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [filter, setFilter] = useState<TimeFilter>('today');
 
+  // Gamification & Habit State
+  const [streak, setStreak] = useState<StreakData>({
+    currentStreak: 1,
+    bestStreak: 1,
+    lastActiveDate: getTodayString(),
+    totalDaysTracked: 1,
+  });
+  const [savedImpulses, setSavedImpulses] = useState<SavedImpulse[]>([]);
+  const [showCatchUpBanner, setShowCatchUpBanner] = useState(false);
+
   // Modals
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showSmartPaste, setShowSmartPaste] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showManageChips, setShowManageChips] = useState(false);
+  const [showEveningSweep, setShowEveningSweep] = useState(false);
+  const [showSavedVault, setShowSavedVault] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
 
   // Clipboard Auto-Detection
@@ -105,10 +128,21 @@ export default function App() {
       const loadedExpenses = await loadExpenses();
       const loadedSettings = await loadSettings();
       const loadedChips = await loadQuickChips();
+      const loadedStreak = await loadStreak();
+      const loadedImpulses = await loadSavedImpulses();
 
       setExpenses(loadedExpenses);
       setSettings(loadedSettings);
       setChips(loadedChips);
+      setStreak(loadedStreak);
+      setSavedImpulses(loadedImpulses);
+
+      // Check if user missed yesterday/earlier to trigger gentle catch-up banner
+      const today = getTodayString();
+      const yesterday = getYesterdayString();
+      if (loadedStreak.lastActiveDate !== today && loadedStreak.lastActiveDate !== yesterday) {
+        setShowCatchUpBanner(true);
+      }
 
       // Check clipboard on startup
       checkClipboard();
@@ -142,6 +176,12 @@ export default function App() {
     ]).start(() => setToastMessage(null));
   };
 
+  const updateStreakOnActive = async () => {
+    const updated = await recordDailyActive();
+    setStreak(updated);
+    setShowCatchUpBanner(false);
+  };
+
   // 1-Tap Speed Dial Action
   const handleTapChip = async (chip: QuickChip) => {
     const newExpense: Expense = {
@@ -158,6 +198,7 @@ export default function App() {
     const updated = [newExpense, ...expenses];
     setExpenses(updated);
     await saveExpenses(updated);
+    await updateStreakOnActive();
 
     triggerToast(`✓ -${formatCurrency(chip.amount, settings.currencySymbol)} ${chip.label} logged!`);
   };
@@ -183,6 +224,7 @@ export default function App() {
     const updated = [newExpense, ...expenses];
     setExpenses(updated);
     await saveExpenses(updated);
+    await updateStreakOnActive();
 
     const sign = type === 'income' ? '+' : '-';
     triggerToast(`✓ ${sign}${formatCurrency(amount, settings.currencySymbol)} ${type === 'income' ? 'credit' : 'spent'} saved!`);
@@ -210,6 +252,7 @@ export default function App() {
     const updated = [newExpense, ...expenses];
     setExpenses(updated);
     await saveExpenses(updated);
+    await updateStreakOnActive();
 
     const sign = type === 'income' ? '+' : '-';
     triggerToast(`✓ ${sign}${formatCurrency(amount, settings.currencySymbol)} from UPI SMS logged!`);
@@ -241,6 +284,7 @@ export default function App() {
     const updated = [newExpense, ...expenses];
     setExpenses(updated);
     await saveExpenses(updated);
+    await updateStreakOnActive();
 
     dismissedClipboardTexts.current.add(clipboardCandidate.rawText);
     setClipboardCandidate(null);
@@ -254,6 +298,58 @@ export default function App() {
       dismissedClipboardTexts.current.add(clipboardCandidate.rawText);
     }
     setClipboardCandidate(null);
+  };
+
+  // Evening 30s Sweep Confirm Action
+  const handleConfirmSweep = async (
+    items: { label: string; amount: number; categoryId: CategoryId }[]
+  ) => {
+    const newItems: Expense[] = items.map((it, idx) => ({
+      id: `exp-${Date.now()}-${idx}`,
+      type: 'expense',
+      amount: it.amount,
+      categoryId: it.categoryId,
+      note: it.label,
+      merchant: it.label,
+      timestamp: Date.now(),
+      isMicroUpi: it.amount <= 100,
+    }));
+
+    const updated = [...newItems, ...expenses];
+    setExpenses(updated);
+    await saveExpenses(updated);
+    await updateStreakOnActive();
+
+    const total = items.reduce((sum, it) => sum + it.amount, 0);
+    triggerToast(`🔥 Wrapped up day! -${formatCurrency(total, settings.currencySymbol)} across ${items.length} items logged.`);
+  };
+
+  // Add Saved Impulse Action
+  const handleAddImpulseItem = async (title: string, amount: number) => {
+    const updated = await addSavedImpulse(title, amount);
+    setSavedImpulses(updated);
+    triggerToast(`🏆 +${formatCurrency(amount, settings.currencySymbol)} saved from impulse buys!`);
+  };
+
+  // Quick Catch-Up Action
+  const handleQuickCatchUp = async (amount: number) => {
+    const catchUpExpense: Expense = {
+      id: `exp-${Date.now()}-catchup`,
+      type: 'expense',
+      amount,
+      categoryId: 'other',
+      note: 'Petty fund catch-up (chai & commute)',
+      merchant: 'Daily Petty Fund',
+      timestamp: Date.now(),
+      isMicroUpi: false,
+    };
+
+    const updated = [catchUpExpense, ...expenses];
+    setExpenses(updated);
+    await saveExpenses(updated);
+    await updateStreakOnActive();
+
+    triggerToast(`🔥 Streak saved! -${formatCurrency(amount, settings.currencySymbol)} petty fund logged.`);
   };
 
   // Edit Expense Action
@@ -365,13 +461,31 @@ export default function App() {
         </Animated.View>
       )}
 
-      {/* Top Header */}
+      {/* Top Header with Streak Flame & Saved Trophy */}
       <Header
+        streak={streak}
+        onOpenEveningSweep={() => setShowEveningSweep(true)}
+        onOpenSavedVault={() => setShowSavedVault(true)}
         onOpenSmartPaste={() => setShowSmartPaste(true)}
         onOpenInsights={() => setShowInsights(true)}
         onOpenSettings={() => setShowSettings(true)}
         theme={settings.theme}
       />
+
+      {/* Forgiving Catch-Up Banner (if missed a day) */}
+      {showCatchUpBanner && (
+        <CatchUpBanner
+          streak={streak}
+          settings={settings}
+          onQuickCatchUp={handleQuickCatchUp}
+          onOpenEveningSweep={() => {
+            setShowCatchUpBanner(false);
+            setShowEveningSweep(true);
+          }}
+          onDismiss={() => setShowCatchUpBanner(false)}
+          theme={settings.theme}
+        />
+      )}
 
       {/* Clipboard Auto-Detect Prompt Banner */}
       {clipboardCandidate && (
@@ -448,6 +562,24 @@ export default function App() {
       </TouchableOpacity>
 
       {/* Modals */}
+      <EveningSweepModal
+        visible={showEveningSweep}
+        onClose={() => setShowEveningSweep(false)}
+        quickChips={chips}
+        onConfirmSweep={handleConfirmSweep}
+        settings={settings}
+        theme={settings.theme}
+      />
+
+      <SavedImpulseModal
+        visible={showSavedVault}
+        onClose={() => setShowSavedVault(false)}
+        savedImpulses={savedImpulses}
+        onAddImpulse={handleAddImpulseItem}
+        settings={settings}
+        theme={settings.theme}
+      />
+
       <QuickAddModal
         visible={showQuickAdd}
         onClose={() => setShowQuickAdd(false)}

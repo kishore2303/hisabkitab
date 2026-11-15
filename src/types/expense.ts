@@ -21,7 +21,7 @@ export interface Category {
 
 export interface Expense {
   id: string;
-  type?: TransactionType; // 'expense' (debit/spent) or 'income' (credit/received). Default 'expense'
+  type?: TransactionType; // 'expense' or 'income'. Default 'expense'
   amount: number;
   categoryId: CategoryId;
   note: string;
@@ -48,4 +48,18 @@ export interface UserSettings {
   dailyMicroBudget: number;
   enableHaptics: boolean;
   theme: 'dark' | 'light';
+}
+
+export interface StreakData {
+  currentStreak: number;
+  bestStreak: number;
+  lastActiveDate: string; // 'YYYY-MM-DD'
+  totalDaysTracked: number;
+}
+
+export interface SavedImpulse {
+  id: string;
+  title: string;
+  amount: number;
+  timestamp: number;
 }

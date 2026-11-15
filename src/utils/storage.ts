@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Expense, QuickChip, TransactionType, UserSettings } from '../types/expense';
+import { Expense, QuickChip, SavedImpulse, StreakData, TransactionType, UserSettings } from '../types/expense';
 import { DEFAULT_QUICK_CHIPS } from '../constants/categories';
 
 const EXPENSES_KEY = '@paisa_expenses_v1';
 const SETTINGS_KEY = '@paisa_settings_v1';
 const CHIPS_KEY = '@paisa_chips_v1';
+const STREAK_KEY = '@paisa_streak_v1';
+const IMPULSES_KEY = '@paisa_saved_impulses_v1';
 
 export const DEFAULT_SETTINGS: UserSettings = {
   currencySymbol: '₹',
@@ -165,6 +167,134 @@ export async function saveQuickChips(chips: QuickChip[]): Promise<void> {
   } catch (err) {
     console.error('Failed to save quick chips', err);
   }
+}
+
+// Streak Engine
+export async function loadStreak(): Promise<StreakData> {
+  try {
+    const json = await AsyncStorage.getItem(STREAK_KEY);
+    if (!json) {
+      return {
+        currentStreak: 3, // Initial cheerful start
+        bestStreak: 3,
+        lastActiveDate: getTodayString(),
+        totalDaysTracked: 3,
+      };
+    }
+    return JSON.parse(json);
+  } catch (err) {
+    return {
+      currentStreak: 1,
+      bestStreak: 1,
+      lastActiveDate: getTodayString(),
+      totalDaysTracked: 1,
+    };
+  }
+}
+
+export async function recordDailyActive(): Promise<StreakData> {
+  try {
+    const current = await loadStreak();
+    const today = getTodayString();
+    const yesterday = getYesterdayString();
+    const dayBeforeYesterday = getDayBeforeYesterdayString();
+
+    if (current.lastActiveDate === today) {
+      return current; // Already recorded today
+    }
+
+    let newStreak = current.currentStreak;
+
+    if (current.lastActiveDate === yesterday) {
+      // Consecutive day!
+      newStreak += 1;
+    } else if (current.lastActiveDate === dayBeforeYesterday) {
+      // 1 missed day: Forgiving Streak Freeze / Grace Protection!
+      newStreak += 1;
+    } else {
+      // Reset streak
+      newStreak = 1;
+    }
+
+    const updated: StreakData = {
+      currentStreak: newStreak,
+      bestStreak: Math.max(current.bestStreak, newStreak),
+      lastActiveDate: today,
+      totalDaysTracked: current.totalDaysTracked + 1,
+    };
+
+    await AsyncStorage.setItem(STREAK_KEY, JSON.stringify(updated));
+    return updated;
+  } catch {
+    return {
+      currentStreak: 1,
+      bestStreak: 1,
+      lastActiveDate: getTodayString(),
+      totalDaysTracked: 1,
+    };
+  }
+}
+
+// Saved Impulses (Victory Bank)
+export async function loadSavedImpulses(): Promise<SavedImpulse[]> {
+  try {
+    const json = await AsyncStorage.getItem(IMPULSES_KEY);
+    if (!json) {
+      const initial: SavedImpulse[] = [
+        {
+          id: 'imp-1',
+          title: 'Skipped late night food delivery',
+          amount: 280,
+          timestamp: Date.now() - 1000 * 60 * 60 * 48,
+        },
+        {
+          id: 'imp-2',
+          title: 'Took Metro instead of Peak Cab',
+          amount: 150,
+          timestamp: Date.now() - 1000 * 60 * 60 * 24,
+        },
+      ];
+      await AsyncStorage.setItem(IMPULSES_KEY, JSON.stringify(initial));
+      return initial;
+    }
+    return JSON.parse(json);
+  } catch {
+    return [];
+  }
+}
+
+export async function addSavedImpulse(title: string, amount: number): Promise<SavedImpulse[]> {
+  try {
+    const existing = await loadSavedImpulses();
+    const newItem: SavedImpulse = {
+      id: `imp-${Date.now()}`,
+      title: title.trim(),
+      amount,
+      timestamp: Date.now(),
+    };
+    const updated = [newItem, ...existing];
+    await AsyncStorage.setItem(IMPULSES_KEY, JSON.stringify(updated));
+    return updated;
+  } catch {
+    return [];
+  }
+}
+
+export function getTodayString(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function getYesterdayString(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function getDayBeforeYesterdayString(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 2);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export function exportExpensesToCsv(expenses: Expense[]): string {
