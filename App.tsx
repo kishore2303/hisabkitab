@@ -25,6 +25,7 @@ import {
   TransactionType,
   StreakData,
   SavedImpulse,
+  HabitProfileId,
 } from './src/types/expense';
 import { THEME } from './src/constants/theme';
 import {
@@ -41,6 +42,9 @@ import {
   addSavedImpulse,
   getTodayString,
   getYesterdayString,
+  hasCompletedOnboarding,
+  setOnboardingCompleted,
+  generateChipsFromHabits,
 } from './src/utils/storage';
 import {
   isSameDay,
@@ -65,6 +69,7 @@ import { ClipboardBanner } from './src/components/ClipboardBanner';
 import { EveningSweepModal } from './src/components/EveningSweepModal';
 import { SavedImpulseModal } from './src/components/SavedImpulseModal';
 import { CatchUpBanner } from './src/components/CatchUpBanner';
+import { OnboardingModal } from './src/components/OnboardingModal';
 
 export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -81,6 +86,7 @@ export default function App() {
   });
   const [savedImpulses, setSavedImpulses] = useState<SavedImpulse[]>([]);
   const [showCatchUpBanner, setShowCatchUpBanner] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   // Modals
   const [showQuickAdd, setShowQuickAdd] = useState(false);
@@ -130,12 +136,18 @@ export default function App() {
       const loadedChips = await loadQuickChips();
       const loadedStreak = await loadStreak();
       const loadedImpulses = await loadSavedImpulses();
+      const completedOnboarding = await hasCompletedOnboarding();
 
       setExpenses(loadedExpenses);
       setSettings(loadedSettings);
       setChips(loadedChips);
       setStreak(loadedStreak);
       setSavedImpulses(loadedImpulses);
+
+      // Trigger first-launch onboarding if not completed
+      if (!completedOnboarding) {
+        setShowOnboarding(true);
+      }
 
       // Check if user missed yesterday/earlier to trigger gentle catch-up banner
       const today = getTodayString();
@@ -180,6 +192,21 @@ export default function App() {
     const updated = await recordDailyActive();
     setStreak(updated);
     setShowCatchUpBanner(false);
+  };
+
+  // Habit Personalization Finish
+  const handleCompleteOnboarding = async (selectedHabits: HabitProfileId[]) => {
+    const tailoredChips = generateChipsFromHabits(selectedHabits);
+    setChips(tailoredChips);
+    await saveQuickChips(tailoredChips);
+    await setOnboardingCompleted(true);
+    setShowOnboarding(false);
+    triggerToast('⚡ Speed Dial personalized for your habits!');
+  };
+
+  const handleSkipOnboarding = async () => {
+    await setOnboardingCompleted(true);
+    setShowOnboarding(false);
   };
 
   // 1-Tap Speed Dial Action
@@ -562,6 +589,14 @@ export default function App() {
       </TouchableOpacity>
 
       {/* Modals */}
+      <OnboardingModal
+        visible={showOnboarding}
+        onComplete={handleCompleteOnboarding}
+        onSkip={handleSkipOnboarding}
+        settings={settings}
+        theme={settings.theme}
+      />
+
       <EveningSweepModal
         visible={showEveningSweep}
         onClose={() => setShowEveningSweep(false)}
@@ -633,6 +668,7 @@ export default function App() {
         onOpenInsights={() => setShowInsights(true)}
         onOpenSavedVault={() => setShowSavedVault(true)}
         onOpenEveningSweep={() => setShowEveningSweep(true)}
+        onOpenOnboarding={() => setShowOnboarding(true)}
         theme={settings.theme}
       />
     </SafeAreaView>

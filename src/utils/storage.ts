@@ -1,12 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Expense, QuickChip, SavedImpulse, StreakData, TransactionType, UserSettings } from '../types/expense';
 import { DEFAULT_QUICK_CHIPS } from '../constants/categories';
+import { HABIT_OPTIONS } from '../constants/habits';
 
 const EXPENSES_KEY = '@paisa_expenses_v1';
 const SETTINGS_KEY = '@paisa_settings_v1';
 const CHIPS_KEY = '@paisa_chips_v1';
 const STREAK_KEY = '@paisa_streak_v1';
 const IMPULSES_KEY = '@paisa_saved_impulses_v1';
+const ONBOARDING_KEY = '@paisa_onboarding_completed_v1';
 
 export const DEFAULT_SETTINGS: UserSettings = {
   currencySymbol: '₹',
@@ -69,6 +71,39 @@ const SEED_EXPENSES: Expense[] = [
     isMicroUpi: true,
   },
 ];
+
+export async function hasCompletedOnboarding(): Promise<boolean> {
+  try {
+    const val = await AsyncStorage.getItem(ONBOARDING_KEY);
+    return val === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export async function setOnboardingCompleted(completed: boolean): Promise<void> {
+  try {
+    await AsyncStorage.setItem(ONBOARDING_KEY, completed ? 'true' : 'false');
+  } catch (err) {
+    console.error('Failed to save onboarding status', err);
+  }
+}
+
+export function generateChipsFromHabits(habitIds: string[]): QuickChip[] {
+  const selectedOptions = HABIT_OPTIONS.filter((h) => habitIds.includes(h.id));
+  const newChips: QuickChip[] = [];
+
+  // Take top chips from each selected habit
+  selectedOptions.forEach((option) => {
+    option.defaultChips.forEach((chip) => {
+      if (newChips.length < 6 && !newChips.some((c) => c.label === chip.label)) {
+        newChips.push(chip);
+      }
+    });
+  });
+
+  return newChips.length > 0 ? newChips : DEFAULT_QUICK_CHIPS;
+}
 
 export async function loadExpenses(): Promise<Expense[]> {
   try {
@@ -175,7 +210,7 @@ export async function loadStreak(): Promise<StreakData> {
     const json = await AsyncStorage.getItem(STREAK_KEY);
     if (!json) {
       return {
-        currentStreak: 3, // Initial cheerful start
+        currentStreak: 3,
         bestStreak: 3,
         lastActiveDate: getTodayString(),
         totalDaysTracked: 3,
@@ -200,19 +235,16 @@ export async function recordDailyActive(): Promise<StreakData> {
     const dayBeforeYesterday = getDayBeforeYesterdayString();
 
     if (current.lastActiveDate === today) {
-      return current; // Already recorded today
+      return current;
     }
 
     let newStreak = current.currentStreak;
 
     if (current.lastActiveDate === yesterday) {
-      // Consecutive day!
       newStreak += 1;
     } else if (current.lastActiveDate === dayBeforeYesterday) {
-      // 1 missed day: Forgiving Streak Freeze / Grace Protection!
       newStreak += 1;
     } else {
-      // Reset streak
       newStreak = 1;
     }
 

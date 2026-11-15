@@ -26,6 +26,7 @@ interface SettingsModalProps {
   onOpenSavedVault?: () => void;
   onOpenInsights?: () => void;
   onOpenEveningSweep?: () => void;
+  onOpenOnboarding?: () => void;
   theme?: 'dark' | 'light';
 }
 
@@ -47,6 +48,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenSavedVault,
   onOpenInsights,
   onOpenEveningSweep,
+  onOpenOnboarding,
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -131,6 +133,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <ScrollView showsVerticalScrollIndicator={false}>
               {/* Feature Shortcuts Grid */}
               <View style={styles.shortcutsGrid}>
+                {onOpenOnboarding && (
+                  <TouchableOpacity
+                    style={[styles.shortcutCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.accent }]}
+                    onPress={() => {
+                      onClose();
+                      onOpenOnboarding();
+                    }}
+                  >
+                    <View style={[styles.shortcutIconWrap, { backgroundColor: colors.accentLight }]}>
+                      <Ionicons name="sparkles" size={16} color={colors.accent} />
+                    </View>
+                    <View>
+                      <Text style={[styles.shortcutCardTitle, { color: colors.accent }]}>
+                        Customize Spending Habits
+                      </Text>
+                      <Text style={[styles.shortcutCardSub, { color: colors.textMuted }]}>
+                        Re-tailor Speed Dial for your daily routine
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+
                 {onOpenInsights && (
                   <TouchableOpacity
                     style={[styles.shortcutCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}

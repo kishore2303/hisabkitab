@@ -11,6 +11,23 @@ export type CategoryId =
   | 'income'
   | 'other';
 
+export type HabitProfileId =
+  | 'street_upi'
+  | 'commute'
+  | 'groceries'
+  | 'food_delivery'
+  | 'online_shopping'
+  | 'bills';
+
+export interface HabitOption {
+  id: HabitProfileId;
+  title: string;
+  subtitle: string;
+  icon: string;
+  emoji: string;
+  defaultChips: QuickChip[];
+}
+
 export interface Category {
   id: CategoryId;
   name: string;
