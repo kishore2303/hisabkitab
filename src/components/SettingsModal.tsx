@@ -146,10 +146,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </View>
                     <View>
                       <Text style={[styles.shortcutCardTitle, { color: colors.accent }]}>
-                        Customize Spending Habits
+                        Customize Habits & Budget Limit
                       </Text>
                       <Text style={[styles.shortcutCardSub, { color: colors.textMuted }]}>
-                        Re-tailor Speed Dial for your daily routine
+                        Re-tailor Speed Dial and monthly spending limit
                       </Text>
                     </View>
                   </TouchableOpacity>

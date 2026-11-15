@@ -131,7 +131,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.typeToggleBtn,
-                    txnType === 'income' && { backgroundColor: colors.accent },
+                    txnType === 'income' && { backgroundColor: colors.safe },
                   ]}
                   onPress={() => {
                     triggerHaptic();
@@ -146,7 +146,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                       txnType === 'income' && { fontWeight: '700' },
                     ]}
                   >
-                    ↓ Credit / Income
+                    ↓ Refund / Inflow
                   </Text>
                 </TouchableOpacity>
               </View>

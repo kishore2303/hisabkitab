@@ -225,12 +225,12 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
                   <TouchableOpacity
                     style={[
                       styles.typePill,
-                      txnType === 'income' && { backgroundColor: colors.accent },
+                      txnType === 'income' && { backgroundColor: colors.safe },
                     ]}
                     onPress={() => setTxnType('income')}
                   >
                     <Ionicons
-                      name="arrow-down-circle"
+                      name="arrow-undo-circle"
                       size={14}
                       color={txnType === 'income' ? '#FFFFFF' : colors.textMuted}
                     />
@@ -240,19 +240,19 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
                         { color: txnType === 'income' ? '#FFFFFF' : colors.textMuted },
                       ]}
                     >
-                      Credit (Income / Refund)
+                      Refund / Offset
                     </Text>
                   </TouchableOpacity>
                 </View>
 
                 <View style={styles.resultHeader}>
-                  <Text style={[styles.detectedTypeLabel, { color: txnType === 'income' ? colors.accent : colors.warning }]}>
-                    {txnType === 'income' ? '↓ Credit Detected' : '↑ Debit / Spent'}
+                  <Text style={[styles.detectedTypeLabel, { color: txnType === 'income' ? colors.safe : colors.warning }]}>
+                    {txnType === 'income' ? '↓ Refund / Inflow Detected' : '↑ Expense / Spent'}
                   </Text>
                   <Text
                     style={[
                       styles.resultAmount,
-                      { color: txnType === 'income' ? colors.accent : colors.textPrimary },
+                      { color: txnType === 'income' ? colors.safe : colors.textPrimary },
                     ]}
                   >
                     {txnType === 'income' ? '+' : '-'} {formatCurrency(parsed.amount, settings.currencySymbol)}

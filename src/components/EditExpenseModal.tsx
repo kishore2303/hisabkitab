@@ -148,7 +148,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.typeToggleBtn,
-                    txnType === 'income' && { backgroundColor: colors.accent },
+                    txnType === 'income' && { backgroundColor: colors.safe },
                   ]}
                   onPress={() => {
                     setTxnType('income');
@@ -162,7 +162,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                       txnType === 'income' && { fontWeight: '700' },
                     ]}
                   >
-                    ↓ Credit / Income
+                    ↓ Refund / Inflow
                   </Text>
                 </TouchableOpacity>
               </View>

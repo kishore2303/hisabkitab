@@ -194,14 +194,27 @@ export default function App() {
     setShowCatchUpBanner(false);
   };
 
-  // Habit Personalization Finish
-  const handleCompleteOnboarding = async (selectedHabits: HabitProfileId[]) => {
+  // Habit & Budget Personalization Finish
+  const handleCompleteOnboarding = async (
+    selectedHabits: HabitProfileId[],
+    monthlyBudget: number
+  ) => {
     const tailoredChips = generateChipsFromHabits(selectedHabits);
     setChips(tailoredChips);
     await saveQuickChips(tailoredChips);
+
+    const updatedSettings = {
+      ...settings,
+      monthlyBudget,
+    };
+    setSettings(updatedSettings);
+    await saveSettings(updatedSettings);
+
     await setOnboardingCompleted(true);
     setShowOnboarding(false);
-    triggerToast('⚡ Speed Dial personalized for your habits!');
+    triggerToast(
+      `⚡ Limit set to ${formatCurrency(monthlyBudget, settings.currencySymbol)}/mo & Speed Dial tailored!`
+    );
   };
 
   const handleSkipOnboarding = async () => {

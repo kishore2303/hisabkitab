@@ -128,18 +128,18 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
           <TouchableOpacity
             style={[
               styles.typeFilterPill,
-              typeTab === 'income' && { backgroundColor: colors.accent },
+              typeTab === 'income' && { backgroundColor: colors.safe },
             ]}
             onPress={() => setTypeTab('income')}
           >
             <Text
               style={[
                 styles.typeFilterText,
-                { color: typeTab === 'income' ? '#FFFFFF' : colors.accent },
+                { color: typeTab === 'income' ? '#FFFFFF' : colors.safe },
                 typeTab === 'income' && { fontWeight: '700' },
               ]}
             >
-              Credits ({incomeCount})
+              Refunds ({incomeCount})
             </Text>
           </TouchableOpacity>
         </View>
@@ -238,13 +238,13 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               <View
                 style={[
                   styles.iconBox,
-                  { backgroundColor: (isIncome ? colors.accent : cat.color) + '20' },
+                  { backgroundColor: (isIncome ? colors.safe : cat.color) + '20' },
                 ]}
               >
                 <Ionicons
-                  name={(isIncome ? 'arrow-down-circle' : cat.icon) as any}
-                  size={20}
-                  color={isIncome ? colors.accent : cat.color}
+                  name={(isIncome ? 'arrow-undo' : cat.icon) as any}
+                  size={18}
+                  color={isIncome ? colors.safe : cat.color}
                 />
               </View>
 
@@ -261,12 +261,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                     <View
                       style={[
                         styles.incomeBadge,
-                        { backgroundColor: colors.accentLight },
+                        { backgroundColor: colors.safeLight },
                       ]}
                     >
-                      <Ionicons name="arrow-down" size={9} color={colors.accent} />
-                      <Text style={[styles.incomeBadgeText, { color: colors.accent }]}>
-                        Credit
+                      <Ionicons name="arrow-undo" size={9} color={colors.safe} />
+                      <Text style={[styles.incomeBadgeText, { color: colors.safe }]}>
+                        Refund / Offset
                       </Text>
                     </View>
                   ) : isMicro ? (
@@ -309,7 +309,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                 <Text
                   style={[
                     styles.amountText,
-                    { color: isIncome ? colors.accent : colors.textPrimary },
+                    { color: isIncome ? colors.safe : colors.textPrimary },
                   ]}
                 >
                   {isIncome ? '+' : '-'} {formatCurrency(item.amount, settings.currencySymbol)}
