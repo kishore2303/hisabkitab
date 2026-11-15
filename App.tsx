@@ -8,13 +8,10 @@ import {
   TouchableOpacity,
   Animated,
   Platform,
-  AppState,
-  AppStateStatus,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import * as Clipboard from 'expo-clipboard';
 
 import {
   Expense,
@@ -53,7 +50,6 @@ import {
   isCurrentMonth,
   formatCurrency,
 } from './src/utils/formatters';
-import { parseIndianFinancialSms, ParsedSmsResult } from './src/utils/smsParser';
 
 import { Header } from './src/components/Header';
 import { SafeToSpendCard } from './src/components/SafeToSpendCard';
@@ -66,7 +62,6 @@ import { InsightsModal } from './src/components/InsightsModal';
 import { SettingsModal } from './src/components/SettingsModal';
 import { ManageChipsModal } from './src/components/ManageChipsModal';
 import { EditExpenseModal } from './src/components/EditExpenseModal';
-import { ClipboardBanner } from './src/components/ClipboardBanner';
 import { EveningSweepModal } from './src/components/EveningSweepModal';
 import { SavedImpulseModal } from './src/components/SavedImpulseModal';
 import { CatchUpBanner } from './src/components/CatchUpBanner';
@@ -103,35 +98,11 @@ export default function App() {
   const [adjustingChip, setAdjustingChip] = useState<QuickChip | null>(null);
   const [showMarketRun, setShowMarketRun] = useState(false);
 
-  // Clipboard Auto-Detection
-  const [clipboardCandidate, setClipboardCandidate] = useState<ParsedSmsResult | null>(null);
-  const dismissedClipboardTexts = useRef<Set<string>>(new Set());
-
   // Toast notification
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastOpacity = useMemo(() => new Animated.Value(0), []);
 
   const colors = THEME[settings.theme];
-
-  // Check clipboard for copied UPI message
-  const checkClipboard = async () => {
-    try {
-      const hasString = await Clipboard.hasStringAsync();
-      if (!hasString) return;
-
-      const text = await Clipboard.getStringAsync();
-      if (!text || text.length < 8) return;
-
-      if (dismissedClipboardTexts.current.has(text)) return;
-
-      const parsed = parseIndianFinancialSms(text);
-      if (parsed && parsed.amount) {
-        setClipboardCandidate(parsed);
-      }
-    } catch {
-      // Ignore clipboard read permission or fallback
-    }
-  };
 
   // Initial Data Load
   useEffect(() => {
@@ -154,10 +125,15 @@ export default function App() {
         setShowOnboarding(true);
       }
 
-      // Check if user missed yesterday/earlier to trigger gentle catch-up banner
+      // Only trigger gentle catch-up banner if user has an established habit (>= 2 days tracked) and missed logging
       const today = getTodayString();
       const yesterday = getYesterdayString();
-      if (loadedStreak.lastActiveDate !== today && loadedStreak.lastActiveDate !== yesterday) {
+      if (
+        loadedStreak.totalDaysTracked >= 2 &&
+        loadedStreak.lastActiveDate &&
+        loadedStreak.lastActiveDate !== today &&
+        loadedStreak.lastActiveDate !== yesterday
+      ) {
         setShowCatchUpBanner(true);
       }
     }
@@ -354,48 +330,6 @@ export default function App() {
 
     const sign = type === 'income' ? '+' : '-';
     triggerToast(`✓ ${sign}${formatCurrency(amount, settings.currencySymbol)} from UPI SMS logged!`);
-  };
-
-  // Clipboard 1-Tap Confirm Action
-  const handleConfirmClipboardExpense = async () => {
-    if (!clipboardCandidate || !clipboardCandidate.amount) return;
-
-    if (settings.enableHaptics) {
-      try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch {}
-    }
-
-    const isIncome = clipboardCandidate.type === 'income';
-
-    const newExpense: Expense = {
-      id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-      type: clipboardCandidate.type,
-      amount: clipboardCandidate.amount,
-      categoryId: clipboardCandidate.suggestedCategory,
-      note: clipboardCandidate.merchant || (isIncome ? 'Money Received' : 'UPI Transfer'),
-      merchant: clipboardCandidate.merchant,
-      timestamp: Date.now(),
-      isMicroUpi: !isIncome && clipboardCandidate.amount <= 100,
-    };
-
-    const updated = [newExpense, ...expenses];
-    setExpenses(updated);
-    await saveExpenses(updated);
-    await updateStreakOnActive();
-
-    dismissedClipboardTexts.current.add(clipboardCandidate.rawText);
-    setClipboardCandidate(null);
-
-    const sign = isIncome ? '+' : '-';
-    triggerToast(`✓ ${sign}${formatCurrency(newExpense.amount, settings.currencySymbol)} logged from clipboard!`);
-  };
-
-  const handleDismissClipboard = () => {
-    if (clipboardCandidate) {
-      dismissedClipboardTexts.current.add(clipboardCandidate.rawText);
-    }
-    setClipboardCandidate(null);
   };
 
   // Evening 30s Sweep Confirm Action

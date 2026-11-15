@@ -3,12 +3,16 @@ import { Expense, QuickChip, SavedImpulse, StreakData, TransactionType, UserSett
 import { DEFAULT_QUICK_CHIPS } from '../constants/categories';
 import { HABIT_OPTIONS } from '../constants/habits';
 
-const EXPENSES_KEY = '@paisa_expenses_v1';
-const SETTINGS_KEY = '@paisa_settings_v1';
-const CHIPS_KEY = '@paisa_chips_v1';
-const STREAK_KEY = '@paisa_streak_v1';
-const IMPULSES_KEY = '@paisa_saved_impulses_v1';
-const ONBOARDING_KEY = '@paisa_onboarding_completed_v1';
+const EXPENSES_KEY = '@hisabkitab_expenses_v2';
+const SETTINGS_KEY = '@hisabkitab_settings_v2';
+const CHIPS_KEY = '@hisabkitab_chips_v2';
+const STREAK_KEY = '@hisabkitab_streak_v2';
+const IMPULSES_KEY = '@hisabkitab_saved_impulses_v2';
+const ONBOARDING_KEY = '@hisabkitab_onboarding_completed_v2';
+
+// Legacy keys for cleanup migration
+const LEGACY_EXPENSES_KEY = '@paisa_expenses_v1';
+const LEGACY_IMPULSES_KEY = '@paisa_saved_impulses_v1';
 
 export const DEFAULT_SETTINGS: UserSettings = {
   currencySymbol: '₹',
@@ -57,8 +61,21 @@ export function generateChipsFromHabits(habitIds: string[]): QuickChip[] {
 
 export async function loadExpenses(): Promise<Expense[]> {
   try {
-    const json = await AsyncStorage.getItem(EXPENSES_KEY);
+    let json = await AsyncStorage.getItem(EXPENSES_KEY);
     if (!json) {
+      // Check if user had legacy expenses from prior version, migrating only user-created items
+      const legacyJson = await AsyncStorage.getItem(LEGACY_EXPENSES_KEY);
+      if (legacyJson) {
+        try {
+          const legacyItems: Expense[] = JSON.parse(legacyJson);
+          const userOnly = legacyItems.filter((item) => !item.id.startsWith('seed-'));
+          await saveExpenses(userOnly);
+          await AsyncStorage.removeItem(LEGACY_EXPENSES_KEY).catch(() => {});
+          return userOnly;
+        } catch {
+          await AsyncStorage.removeItem(LEGACY_EXPENSES_KEY).catch(() => {});
+        }
+      }
       await saveExpenses([]);
       return [];
     }
@@ -235,24 +252,18 @@ export async function loadSavedImpulses(): Promise<SavedImpulse[]> {
   try {
     const json = await AsyncStorage.getItem(IMPULSES_KEY);
     if (!json) {
-      const initial: SavedImpulse[] = [
-        {
-          id: 'imp-1',
-          title: 'Skipped late night food delivery',
-          amount: 280,
-          timestamp: Date.now() - 1000 * 60 * 60 * 48,
-        },
-        {
-          id: 'imp-2',
-          title: 'Took Metro instead of Peak Cab',
-          amount: 150,
-          timestamp: Date.now() - 1000 * 60 * 60 * 24,
-        },
-      ];
-      await AsyncStorage.setItem(IMPULSES_KEY, JSON.stringify(initial));
-      return initial;
+      await AsyncStorage.removeItem(LEGACY_IMPULSES_KEY).catch(() => {});
+      await AsyncStorage.setItem(IMPULSES_KEY, JSON.stringify([]));
+      return [];
     }
-    return JSON.parse(json);
+    const raw: SavedImpulse[] = JSON.parse(json);
+    const cleaned = raw.filter(
+      (item) => !item.id.startsWith('imp-1') && !item.id.startsWith('imp-2')
+    );
+    if (cleaned.length !== raw.length) {
+      await AsyncStorage.setItem(IMPULSES_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
   } catch {
     return [];
   }
