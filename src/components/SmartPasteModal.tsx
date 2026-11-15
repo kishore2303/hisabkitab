@@ -143,7 +143,7 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
             </View>
 
             <Text style={[styles.description, { color: colors.textSecondary }]}>
-              Paste any bank debit/credit SMS or UPI alert. Paisa auto-distinguishes Spent vs Received money.
+              Paste any bank debit/credit SMS or UPI alert. HisabKitab auto-distinguishes Spent vs Received money.
             </Text>
 
             {/* Quick Sample Buttons */}

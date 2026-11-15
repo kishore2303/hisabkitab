@@ -28,7 +28,9 @@ export const Header: React.FC<HeaderProps> = ({
         <View style={[styles.logoIconBg, { backgroundColor: colors.accentLight }]}>
           <Ionicons name="flash" size={17} color={colors.accent} />
         </View>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>paisa</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>
+          hisab<Text style={{ color: colors.accent }}>kitab</Text>
+        </Text>
       </View>
 
       {/* Right: Focused Actions (Streak Flame + Paste SMS + Settings) */}

@@ -196,7 +196,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                     <Ionicons name="sparkles" size={20} color={colors.accent} />
                   </View>
                   <Text style={[styles.title, { color: colors.textPrimary }]}>
-                    Tailor Your Paisa
+                    Tailor Your HisabKitab
                   </Text>
                   <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                     What do you spend on almost daily? Pick 2–4 habits to tailor your 1-Tap Speed Dial:
@@ -511,7 +511,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       </Text>
                     </View>
                     <Text style={[styles.reminderSubtitle, { color: colors.textMuted }]}>
-                      Choose how often Paisa pings you to log expenses:
+                      Choose how often HisabKitab pings you to log expenses:
                     </Text>
 
                     <View style={styles.reminderPillsRow}>
