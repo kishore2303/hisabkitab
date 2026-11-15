@@ -107,7 +107,7 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
                 </View>
                 <View style={[styles.tapPill, { backgroundColor: colors.surfaceElevated }]}>
                   <Text style={[styles.tapPillText, { color: colors.textMuted }]}>
-                    1-Tap
+                    ± Tap
                   </Text>
                 </View>
               </View>

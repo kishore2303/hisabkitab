@@ -71,6 +71,7 @@ import { EveningSweepModal } from './src/components/EveningSweepModal';
 import { SavedImpulseModal } from './src/components/SavedImpulseModal';
 import { CatchUpBanner } from './src/components/CatchUpBanner';
 import { OnboardingModal } from './src/components/OnboardingModal';
+import { QuickAdjustModal } from './src/components/QuickAdjustModal';
 
 export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -98,6 +99,7 @@ export default function App() {
   const [showEveningSweep, setShowEveningSweep] = useState(false);
   const [showSavedVault, setShowSavedVault] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [adjustingChip, setAdjustingChip] = useState<QuickChip | null>(null);
 
   // Clipboard Auto-Detection
   const [clipboardCandidate, setClipboardCandidate] = useState<ParsedSmsResult | null>(null);
@@ -225,16 +227,23 @@ export default function App() {
     setShowOnboarding(false);
   };
 
-  // 1-Tap Speed Dial Action
-  const handleTapChip = async (chip: QuickChip) => {
+  // Speed Dial Tap: Opens Quick Adjust Sheet with default pre-filled
+  const handleTapChip = (chip: QuickChip) => {
+    setAdjustingChip(chip);
+  };
+
+  const handleConfirmAdjustChip = async (amount: number, updateDefault: boolean) => {
+    if (!adjustingChip) return;
+    const chip = adjustingChip;
+
     const newExpense: Expense = {
       id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       type: 'expense',
-      amount: chip.amount,
+      amount,
       categoryId: chip.categoryId,
       note: chip.label,
       timestamp: Date.now(),
-      isMicroUpi: chip.amount <= 100,
+      isMicroUpi: amount <= 100,
       merchant: chip.label,
     };
 
@@ -243,7 +252,17 @@ export default function App() {
     await saveExpenses(updated);
     await updateStreakOnActive();
 
-    triggerToast(`✓ -${formatCurrency(chip.amount, settings.currencySymbol)} ${chip.label} logged!`);
+    // If user asked to save this new price as default for the chip
+    if (updateDefault && amount !== chip.amount) {
+      const updatedChips = chips.map((c) =>
+        c.id === chip.id ? { ...c, amount } : c
+      );
+      setChips(updatedChips);
+      await saveQuickChips(updatedChips);
+    }
+
+    setAdjustingChip(null);
+    triggerToast(`✓ -${formatCurrency(amount, settings.currencySymbol)} ${chip.label} logged!`);
   };
 
   // Custom Numpad Add Action
@@ -605,6 +624,15 @@ export default function App() {
       </TouchableOpacity>
 
       {/* Modals */}
+      <QuickAdjustModal
+        visible={!!adjustingChip}
+        onClose={() => setAdjustingChip(null)}
+        chip={adjustingChip}
+        onConfirm={handleConfirmAdjustChip}
+        settings={settings}
+        theme={settings.theme}
+      />
+
       <OnboardingModal
         visible={showOnboarding}
         onComplete={handleCompleteOnboarding}
