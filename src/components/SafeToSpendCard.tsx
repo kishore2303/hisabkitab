@@ -37,6 +37,8 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
   const remainingBudget = Math.max(0, settings.monthlyBudget - netSpent);
   const safeDaily = Math.round(remainingBudget / remainingDays);
 
+  const filterLabel = filter === 'today' ? 'Today' : filter === 'week' ? 'Week' : 'Month';
+
   return (
     <View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       {/* Time Filter Tabs */}
@@ -68,11 +70,11 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
         })}
       </View>
 
-      {/* Main Figures: Spent vs Safe to Spend */}
+      {/* Main Figures: Spent vs Credits vs Daily Safe */}
       <View style={styles.statsRow}>
         <View style={styles.statCol}>
           <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
-            {filter === 'today' ? 'Spent Today' : filter === 'week' ? 'Spent This Week' : 'Spent This Month'}
+            Spent ({filterLabel})
           </Text>
           <Text style={[styles.statValue, { color: colors.textPrimary }]}>
             {formatCurrency(totalSpent, settings.currencySymbol)}
@@ -82,24 +84,38 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
         <View style={styles.statCol}>
-          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Safe to Spend / Day</Text>
-          <Text style={[styles.safeValue, { color: colors.accent }]}>
+          <Text style={[styles.statLabel, { color: colors.accent }]}>
+            Credits ({filterLabel})
+          </Text>
+          <Text style={[styles.creditValue, { color: colors.accent }]}>
+            +{formatCurrency(totalIncome, settings.currencySymbol)}
+          </Text>
+        </View>
+
+        <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+        <View style={styles.statCol}>
+          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Safe / Day</Text>
+          <Text style={[styles.safeValue, { color: colors.info }]}>
             {formatCurrency(safeDaily, settings.currencySymbol)}
           </Text>
         </View>
       </View>
 
-      {/* Credits / Income Row (if any received) */}
+      {/* Net Summary Bar */}
       {totalIncome > 0 && (
-        <View style={[styles.incomeBanner, { backgroundColor: colors.accentLight, borderColor: colors.accent }]}>
-          <View style={styles.incomeLeft}>
-            <Ionicons name="arrow-down-circle" size={16} color={colors.accent} />
-            <Text style={[styles.incomeLabel, { color: colors.accent }]}>
-              Credits & Money Received:
-            </Text>
-          </View>
-          <Text style={[styles.incomeAmount, { color: colors.accent }]}>
-            +{formatCurrency(totalIncome, settings.currencySymbol)}
+        <View style={[styles.netSummaryRow, { backgroundColor: colors.surfaceElevated }]}>
+          <Text style={[styles.netSummaryLabel, { color: colors.textMuted }]}>
+            Net Cash Flow ({filterLabel}):
+          </Text>
+          <Text
+            style={[
+              styles.netSummaryValue,
+              { color: totalIncome >= totalSpent ? colors.accent : colors.warning },
+            ]}
+          >
+            {totalIncome >= totalSpent ? '+' : '-'}
+            {formatCurrency(Math.abs(totalIncome - totalSpent), settings.currencySymbol)}
           </Text>
         </View>
       )}
@@ -159,52 +175,53 @@ const styles = StyleSheet.create({
   },
   statCol: {
     flex: 1,
+    alignItems: 'center',
   },
   divider: {
     width: 1,
-    height: 40,
-    marginHorizontal: 16,
+    height: 38,
+    marginHorizontal: 6,
   },
   statLabel: {
-    fontSize: 12,
-    fontWeight: '500',
+    fontSize: 10,
+    fontWeight: '600',
     marginBottom: 4,
+    textAlign: 'center',
   },
   statValue: {
-    fontSize: 26,
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  creditValue: {
+    fontSize: 18,
     fontWeight: '800',
     letterSpacing: -0.5,
   },
   safeValue: {
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '800',
     letterSpacing: -0.5,
   },
-  incomeBanner: {
-    marginTop: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  netSummaryRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  incomeLeft: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    marginTop: 12,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
-  incomeLabel: {
+  netSummaryLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  netSummaryValue: {
     fontSize: 12,
-    fontWeight: '700',
-  },
-  incomeAmount: {
-    fontSize: 13,
     fontWeight: '800',
   },
   microUpiBanner: {
-    marginTop: 12,
+    marginTop: 10,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,

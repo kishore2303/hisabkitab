@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Expense, QuickChip, UserSettings } from '../types/expense';
+import { Expense, QuickChip, TransactionType, UserSettings } from '../types/expense';
 import { DEFAULT_QUICK_CHIPS } from '../constants/categories';
 
 const EXPENSES_KEY = '@paisa_expenses_v1';
@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
 const SEED_EXPENSES: Expense[] = [
   {
     id: 'seed-1',
+    type: 'expense',
     amount: 15,
     categoryId: 'food',
     note: 'Chai & biscuit at corner stall',
@@ -27,6 +28,7 @@ const SEED_EXPENSES: Expense[] = [
   },
   {
     id: 'seed-2',
+    type: 'expense',
     amount: 35,
     categoryId: 'commute',
     note: 'Auto to Metro Station',
@@ -36,6 +38,7 @@ const SEED_EXPENSES: Expense[] = [
   },
   {
     id: 'seed-3',
+    type: 'expense',
     amount: 180,
     categoryId: 'food',
     note: 'Lunch Thali',
@@ -45,20 +48,22 @@ const SEED_EXPENSES: Expense[] = [
   },
   {
     id: 'seed-4',
+    type: 'income',
+    amount: 500,
+    categoryId: 'income',
+    note: 'Lunch share from Rahul',
+    merchant: 'Rahul Sharma (UPI)',
+    timestamp: Date.now() - 1000 * 60 * 60 * 20, // Yesterday
+    isMicroUpi: false,
+  },
+  {
+    id: 'seed-5',
+    type: 'expense',
     amount: 85,
     categoryId: 'groceries',
     note: 'Curd & Bread',
     merchant: 'Blinkit',
     timestamp: Date.now() - 1000 * 60 * 60 * 26, // Yesterday
-    isMicroUpi: true,
-  },
-  {
-    id: 'seed-5',
-    amount: 20,
-    categoryId: 'food',
-    note: 'Cutting Chai with friend',
-    merchant: 'Chai Point',
-    timestamp: Date.now() - 1000 * 60 * 60 * 28, // Yesterday
     isMicroUpi: true,
   },
 ];
@@ -67,11 +72,49 @@ export async function loadExpenses(): Promise<Expense[]> {
   try {
     const json = await AsyncStorage.getItem(EXPENSES_KEY);
     if (!json) {
-      // First launch: Seed with sample expenses
       await saveExpenses(SEED_EXPENSES);
       return SEED_EXPENSES;
     }
-    return JSON.parse(json);
+    const raw: Expense[] = JSON.parse(json);
+    let modified = false;
+
+    // Auto-repair any stored records where credit messages were saved without type: 'income'
+    const migrated: Expense[] = raw.map((item) => {
+      const text = `${item.note || ''} ${item.merchant || ''} ${item.rawSms || ''}`.toLowerCase();
+      const looksLikeIncome =
+        item.categoryId === 'income' ||
+        text.includes('credited') ||
+        text.includes('credit') ||
+        text.includes('refund') ||
+        text.includes('received') ||
+        text.includes('paid you');
+
+      if (looksLikeIncome && item.type !== 'income') {
+        modified = true;
+        return {
+          ...item,
+          type: 'income' as TransactionType,
+          categoryId: item.categoryId === 'other' ? 'income' : item.categoryId,
+          isMicroUpi: false,
+        };
+      }
+
+      if (!item.type) {
+        modified = true;
+        return {
+          ...item,
+          type: (looksLikeIncome ? 'income' : 'expense') as TransactionType,
+          isMicroUpi: !looksLikeIncome && item.amount <= 100,
+        };
+      }
+
+      return item;
+    });
+
+    if (modified) {
+      await saveExpenses(migrated);
+    }
+    return migrated;
   } catch (err) {
     console.error('Failed to load expenses', err);
     return [];
@@ -125,10 +168,11 @@ export async function saveQuickChips(chips: QuickChip[]): Promise<void> {
 }
 
 export function exportExpensesToCsv(expenses: Expense[]): string {
-  const headers = ['ID', 'Date', 'Amount', 'Category', 'Merchant', 'Note', 'IsMicroUpi'];
+  const headers = ['ID', 'Date', 'Type', 'Amount', 'Category', 'Merchant', 'Note', 'IsMicroUpi'];
   const rows = expenses.map((exp) => [
     exp.id,
     new Date(exp.timestamp).toISOString(),
+    exp.type === 'income' ? 'Income' : 'Expense',
     exp.amount.toString(),
     exp.categoryId,
     `"${(exp.merchant || '').replace(/"/g, '""')}"`,

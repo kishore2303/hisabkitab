@@ -22,6 +22,8 @@ interface ExpenseListProps {
   theme?: 'dark' | 'light';
 }
 
+type TypeFilterTab = 'all' | 'expense' | 'income';
+
 export const ExpenseList: React.FC<ExpenseListProps> = ({
   expenses,
   onDeleteExpense,
@@ -32,14 +34,13 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
 }) => {
   const colors = THEME[theme];
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCatFilter, setSelectedCatFilter] = useState<CategoryId | 'all'>('all');
+  const [typeTab, setTypeTab] = useState<TypeFilterTab>('all');
 
   const filtered = useMemo(() => {
     return expenses.filter((item) => {
-      const matchesCategory =
-        selectedCatFilter === 'all' || item.categoryId === selectedCatFilter;
-
-      if (!matchesCategory) return false;
+      // Type filter
+      if (typeTab === 'expense' && item.type === 'income') return false;
+      if (typeTab === 'income' && item.type !== 'income') return false;
 
       if (!searchQuery.trim()) return true;
 
@@ -52,7 +53,16 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
 
       return matchMerchant || matchNote || matchCategory;
     });
-  }, [expenses, searchQuery, selectedCatFilter]);
+  }, [expenses, searchQuery, typeTab]);
+
+  const expenseCount = useMemo(
+    () => expenses.filter((e) => e.type !== 'income').length,
+    [expenses]
+  );
+  const incomeCount = useMemo(
+    () => expenses.filter((e) => e.type === 'income').length,
+    [expenses]
+  );
 
   const confirmDelete = (id: string, label: string) => {
     Alert.alert(
@@ -71,11 +81,68 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* Header and Search */}
+      {/* Header and Type Filter Strip */}
       <View style={styles.headerRow}>
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          RECENT ACTIVITY ({filtered.length})
+          ACTIVITY LOG ({filtered.length})
         </Text>
+
+        {/* Spent vs Credit Filter Pills */}
+        <View style={[styles.typeFilterRow, { backgroundColor: colors.surfaceElevated }]}>
+          <TouchableOpacity
+            style={[
+              styles.typeFilterPill,
+              typeTab === 'all' && { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+            ]}
+            onPress={() => setTypeTab('all')}
+          >
+            <Text
+              style={[
+                styles.typeFilterText,
+                { color: typeTab === 'all' ? colors.textPrimary : colors.textMuted },
+                typeTab === 'all' && { fontWeight: '700' },
+              ]}
+            >
+              All ({expenses.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterPill,
+              typeTab === 'expense' && { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+            ]}
+            onPress={() => setTypeTab('expense')}
+          >
+            <Text
+              style={[
+                styles.typeFilterText,
+                { color: typeTab === 'expense' ? colors.textPrimary : colors.textMuted },
+                typeTab === 'expense' && { fontWeight: '700' },
+              ]}
+            >
+              Spent ({expenseCount})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterPill,
+              typeTab === 'income' && { backgroundColor: colors.accent },
+            ]}
+            onPress={() => setTypeTab('income')}
+          >
+            <Text
+              style={[
+                styles.typeFilterText,
+                { color: typeTab === 'income' ? '#FFFFFF' : colors.accent },
+                typeTab === 'income' && { fontWeight: '700' },
+              ]}
+            >
+              Credits ({incomeCount})
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Search Input Bar */}
@@ -116,14 +183,24 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               { backgroundColor: colors.surfaceElevated },
             ]}
           >
-            <Ionicons name="receipt-outline" size={32} color={colors.textMuted} />
+            <Ionicons
+              name={typeTab === 'income' ? 'wallet-outline' : 'receipt-outline'}
+              size={32}
+              color={colors.textMuted}
+            />
           </View>
           <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
-            {searchQuery ? 'No matching activity' : 'No transactions recorded'}
+            {searchQuery
+              ? 'No matching activity'
+              : typeTab === 'income'
+              ? 'No credit transactions yet'
+              : 'No expenses recorded'}
           </Text>
           <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
             {searchQuery
               ? 'Try searching with a different term'
+              : typeTab === 'income'
+              ? 'When someone sends you money via UPI or you receive refunds, they will appear here.'
               : 'Tap any speed-dial button above or log your first UPI payment.'}
           </Text>
           {!searchQuery && (
@@ -268,6 +345,9 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 8,
     paddingHorizontal: 2,
   },
@@ -275,6 +355,21 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
+  },
+  typeFilterRow: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    padding: 2,
+    gap: 3,
+  },
+  typeFilterPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  typeFilterText: {
+    fontSize: 10,
+    fontWeight: '600',
   },
   searchContainer: {
     marginBottom: 10,
