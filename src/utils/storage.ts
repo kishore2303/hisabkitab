@@ -20,58 +20,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reminderFrequency: '3x_daily',
 };
 
-const SEED_EXPENSES: Expense[] = [
-  {
-    id: 'seed-1',
-    type: 'expense',
-    amount: 15,
-    categoryId: 'food',
-    note: 'Chai & biscuit at corner stall',
-    merchant: 'Ramesh Tea Stall',
-    timestamp: Date.now() - 1000 * 60 * 45, // 45 mins ago
-    isMicroUpi: true,
-  },
-  {
-    id: 'seed-2',
-    type: 'expense',
-    amount: 35,
-    categoryId: 'commute',
-    note: 'Auto to Metro Station',
-    merchant: 'Auto Rickshaw UPI',
-    timestamp: Date.now() - 1000 * 60 * 180, // 3 hours ago
-    isMicroUpi: true,
-  },
-  {
-    id: 'seed-3',
-    type: 'expense',
-    amount: 180,
-    categoryId: 'food',
-    note: 'Lunch Thali',
-    merchant: 'Udupi Upahar',
-    timestamp: Date.now() - 1000 * 60 * 300, // 5 hours ago
-    isMicroUpi: false,
-  },
-  {
-    id: 'seed-4',
-    type: 'income',
-    amount: 500,
-    categoryId: 'income',
-    note: 'Lunch share from Rahul',
-    merchant: 'Rahul Sharma (UPI)',
-    timestamp: Date.now() - 1000 * 60 * 60 * 20, // Yesterday
-    isMicroUpi: false,
-  },
-  {
-    id: 'seed-5',
-    type: 'expense',
-    amount: 85,
-    categoryId: 'groceries',
-    note: 'Curd & Bread',
-    merchant: 'Blinkit',
-    timestamp: Date.now() - 1000 * 60 * 60 * 26, // Yesterday
-    isMicroUpi: true,
-  },
-];
+const SEED_EXPENSES: Expense[] = [];
 
 export async function hasCompletedOnboarding(): Promise<boolean> {
   try {
@@ -110,10 +59,18 @@ export async function loadExpenses(): Promise<Expense[]> {
   try {
     const json = await AsyncStorage.getItem(EXPENSES_KEY);
     if (!json) {
-      await saveExpenses(SEED_EXPENSES);
-      return SEED_EXPENSES;
+      await saveExpenses([]);
+      return [];
     }
     const raw: Expense[] = JSON.parse(json);
+
+    // Clean out any legacy mock seed data so users don't see fake expenses or ₹500 credits
+    const nonSeed = raw.filter((item) => !item.id.startsWith('seed-'));
+    if (nonSeed.length !== raw.length) {
+      await saveExpenses(nonSeed);
+      return nonSeed;
+    }
+
     let modified = false;
 
     // Auto-repair any stored records where credit messages were saved without type: 'income'
@@ -216,10 +173,10 @@ export async function loadStreak(): Promise<StreakData> {
     const json = await AsyncStorage.getItem(STREAK_KEY);
     if (!json) {
       return {
-        currentStreak: 3,
-        bestStreak: 3,
+        currentStreak: 1,
+        bestStreak: 1,
         lastActiveDate: getTodayString(),
-        totalDaysTracked: 3,
+        totalDaysTracked: 1,
       };
     }
     return JSON.parse(json);

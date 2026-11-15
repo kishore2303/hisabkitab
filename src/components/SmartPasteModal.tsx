@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import * as Clipboard from 'expo-clipboard';
 import { THEME } from '../constants/theme';
 import { CategoryId, TransactionType, UserSettings } from '../types/expense';
 import { parseIndianFinancialSms, ParsedSmsResult } from '../utils/smsParser';
@@ -86,6 +87,21 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
   const handleApplySample = (sample: string) => {
     handleTextChange(sample);
   };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (text && text.trim().length > 5) {
+        handleTextChange(text);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (visible && !inputText) {
+      handlePasteFromClipboard();
+    }
+  }, [visible]);
 
   const handleConfirm = () => {
     if (!parsed || !parsed.amount) return;

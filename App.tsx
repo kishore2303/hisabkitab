@@ -133,7 +133,7 @@ export default function App() {
     }
   };
 
-  // Initial Data Load & AppState listener
+  // Initial Data Load
   useEffect(() => {
     async function init() {
       const loadedExpenses = await loadExpenses();
@@ -160,20 +160,8 @@ export default function App() {
       if (loadedStreak.lastActiveDate !== today && loadedStreak.lastActiveDate !== yesterday) {
         setShowCatchUpBanner(true);
       }
-
-      // Check clipboard on startup
-      checkClipboard();
     }
     init();
-
-    // Check clipboard whenever app returns to active foreground
-    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
-      if (nextState === 'active') {
-        checkClipboard();
-      }
-    });
-
-    return () => sub.remove();
   }, []);
 
   const triggerToast = (msg: string) => {
@@ -591,17 +579,6 @@ export default function App() {
             setShowEveningSweep(true);
           }}
           onDismiss={() => setShowCatchUpBanner(false)}
-          theme={settings.theme}
-        />
-      )}
-
-      {/* Clipboard Auto-Detect Prompt Banner */}
-      {clipboardCandidate && (
-        <ClipboardBanner
-          parsed={clipboardCandidate}
-          currencySymbol={settings.currencySymbol}
-          onConfirm={handleConfirmClipboardExpense}
-          onDismiss={handleDismissClipboard}
           theme={settings.theme}
         />
       )}
