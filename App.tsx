@@ -232,7 +232,11 @@ export default function App() {
     setAdjustingChip(chip);
   };
 
-  const handleConfirmAdjustChip = async (amount: number, updateDefault: boolean) => {
+  const handleConfirmAdjustChip = async (
+    amount: number,
+    updateDefault: boolean,
+    newDefaultUnitPrice?: number
+  ) => {
     if (!adjustingChip) return;
     const chip = adjustingChip;
 
@@ -252,10 +256,10 @@ export default function App() {
     await saveExpenses(updated);
     await updateStreakOnActive();
 
-    // If user asked to save this new price as default for the chip
-    if (updateDefault && amount !== chip.amount) {
+    // If user asked to save this new unit price as default for the chip
+    if (updateDefault && newDefaultUnitPrice && newDefaultUnitPrice !== chip.amount) {
       const updatedChips = chips.map((c) =>
-        c.id === chip.id ? { ...c, amount } : c
+        c.id === chip.id ? { ...c, amount: newDefaultUnitPrice } : c
       );
       setChips(updatedChips);
       await saveQuickChips(updatedChips);
