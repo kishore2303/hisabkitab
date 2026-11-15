@@ -461,13 +461,11 @@ export default function App() {
         </Animated.View>
       )}
 
-      {/* Top Header with Streak Flame & Saved Trophy */}
+      {/* Clean, Uncluttered Header */}
       <Header
         streak={streak}
         onOpenEveningSweep={() => setShowEveningSweep(true)}
-        onOpenSavedVault={() => setShowSavedVault(true)}
         onOpenSmartPaste={() => setShowSmartPaste(true)}
-        onOpenInsights={() => setShowInsights(true)}
         onOpenSettings={() => setShowSettings(true)}
         theme={settings.theme}
       />
@@ -503,7 +501,7 @@ export default function App() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* At-a-glance Safe To Spend & Micro-Leaks Card */}
+        {/* At-a-glance Safe To Spend & Micro-Leaks Card with Insights & Vault Shortcuts */}
         <SafeToSpendCard
           totalSpent={totalSpent}
           totalIncome={totalIncome}
@@ -512,6 +510,8 @@ export default function App() {
           microUpiCount={microExpenses.length}
           filter={filter}
           onFilterChange={setFilter}
+          onOpenInsights={() => setShowInsights(true)}
+          onOpenSavedVault={() => setShowSavedVault(true)}
           settings={settings}
           theme={settings.theme}
         />
@@ -630,6 +630,9 @@ export default function App() {
         onUpdateSettings={handleUpdateSettings}
         expenses={expenses}
         onResetAllData={handleResetAllData}
+        onOpenInsights={() => setShowInsights(true)}
+        onOpenSavedVault={() => setShowSavedVault(true)}
+        onOpenEveningSweep={() => setShowEveningSweep(true)}
         theme={settings.theme}
       />
     </SafeAreaView>

@@ -23,6 +23,9 @@ interface SettingsModalProps {
   onUpdateSettings: (newSettings: UserSettings) => void;
   expenses: Expense[];
   onResetAllData: () => void;
+  onOpenSavedVault?: () => void;
+  onOpenInsights?: () => void;
+  onOpenEveningSweep?: () => void;
   theme?: 'dark' | 'light';
 }
 
@@ -41,6 +44,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSettings,
   expenses,
   onResetAllData,
+  onOpenSavedVault,
+  onOpenInsights,
+  onOpenEveningSweep,
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -111,7 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <View style={styles.headerTitleRow}>
                 <Ionicons name="settings" size={18} color={colors.accent} />
                 <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-                  Settings & Preferences
+                  Settings & Tools
                 </Text>
               </View>
               <TouchableOpacity
@@ -123,6 +129,75 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Feature Shortcuts Grid */}
+              <View style={styles.shortcutsGrid}>
+                {onOpenInsights && (
+                  <TouchableOpacity
+                    style={[styles.shortcutCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+                    onPress={() => {
+                      onClose();
+                      onOpenInsights();
+                    }}
+                  >
+                    <View style={[styles.shortcutIconWrap, { backgroundColor: colors.infoLight }]}>
+                      <Ionicons name="pie-chart" size={16} color={colors.info} />
+                    </View>
+                    <View>
+                      <Text style={[styles.shortcutCardTitle, { color: colors.textPrimary }]}>
+                        Insights & The Chai Index
+                      </Text>
+                      <Text style={[styles.shortcutCardSub, { color: colors.textMuted }]}>
+                        Micro-leaks breakdown & charts
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+
+                {onOpenSavedVault && (
+                  <TouchableOpacity
+                    style={[styles.shortcutCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+                    onPress={() => {
+                      onClose();
+                      onOpenSavedVault();
+                    }}
+                  >
+                    <View style={[styles.shortcutIconWrap, { backgroundColor: colors.accentLight }]}>
+                      <Ionicons name="trophy" size={16} color={colors.accent} />
+                    </View>
+                    <View>
+                      <Text style={[styles.shortcutCardTitle, { color: colors.textPrimary }]}>
+                        Impulse Savings Vault
+                      </Text>
+                      <Text style={[styles.shortcutCardSub, { color: colors.textMuted }]}>
+                        Track avoided temptations & wins
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+
+                {onOpenEveningSweep && (
+                  <TouchableOpacity
+                    style={[styles.shortcutCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+                    onPress={() => {
+                      onClose();
+                      onOpenEveningSweep();
+                    }}
+                  >
+                    <View style={[styles.shortcutIconWrap, { backgroundColor: colors.warningLight }]}>
+                      <Ionicons name="moon" size={16} color={colors.warning} />
+                    </View>
+                    <View>
+                      <Text style={[styles.shortcutCardTitle, { color: colors.textPrimary }]}>
+                        Evening 30s Check-in
+                      </Text>
+                      <Text style={[styles.shortcutCardSub, { color: colors.textMuted }]}>
+                        Daily bedtime wrap-up ritual
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+              </View>
+
               {/* Free & Local Banner */}
               <View
                 style={[
@@ -234,7 +309,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   <Ionicons name="download-outline" size={18} color={colors.accent} />
                   <Text style={[styles.actionBtnText, { color: colors.accent }]}>
-                    Export All Expenses to CSV ({expenses.length} records)
+                    Export All Activity to CSV ({expenses.length} records)
                   </Text>
                 </TouchableOpacity>
 
@@ -324,6 +399,33 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  shortcutsGrid: {
+    gap: 8,
+    marginBottom: 16,
+  },
+  shortcutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  shortcutIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shortcutCardTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  shortcutCardSub: {
+    fontSize: 11,
+    marginTop: 1,
   },
   privacyBanner: {
     flexDirection: 'row',

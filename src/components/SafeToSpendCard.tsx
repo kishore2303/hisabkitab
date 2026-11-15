@@ -13,6 +13,8 @@ interface SafeToSpendCardProps {
   microUpiCount: number;
   filter: TimeFilter;
   onFilterChange: (f: TimeFilter) => void;
+  onOpenInsights?: () => void;
+  onOpenSavedVault?: () => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
@@ -25,6 +27,8 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
   microUpiCount,
   filter,
   onFilterChange,
+  onOpenInsights,
+  onOpenSavedVault,
   settings,
   theme = 'dark',
 }) => {
@@ -41,33 +45,59 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
 
   return (
     <View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      {/* Time Filter Tabs */}
-      <View style={[styles.tabBar, { backgroundColor: colors.surfaceElevated }]}>
-        {(['today', 'week', 'month'] as TimeFilter[]).map((t) => {
-          const isActive = filter === t;
-          const label = t === 'today' ? 'Today' : t === 'week' ? 'This Week' : 'This Month';
-          return (
-            <TouchableOpacity
-              key={t}
-              style={[
-                styles.tabBtn,
-                isActive && { backgroundColor: colors.accent },
-              ]}
-              onPress={() => onFilterChange(t)}
-              activeOpacity={0.8}
-            >
-              <Text
+      {/* Card Header: Tabs on Left + Insights & Vault Shortcuts on Right */}
+      <View style={styles.topHeaderRow}>
+        <View style={[styles.tabBar, { backgroundColor: colors.surfaceElevated }]}>
+          {(['today', 'week', 'month'] as TimeFilter[]).map((t) => {
+            const isActive = filter === t;
+            const label = t === 'today' ? 'Today' : t === 'week' ? 'Week' : 'Month';
+            return (
+              <TouchableOpacity
+                key={t}
                 style={[
-                  styles.tabBtnText,
-                  { color: isActive ? '#FFFFFF' : colors.textSecondary },
-                  isActive && { fontWeight: '700' },
+                  styles.tabBtn,
+                  isActive && { backgroundColor: colors.accent },
                 ]}
+                onPress={() => onFilterChange(t)}
+                activeOpacity={0.8}
               >
-                {label}
-              </Text>
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    { color: isActive ? '#FFFFFF' : colors.textSecondary },
+                    isActive && { fontWeight: '700' },
+                  ]}
+                >
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={styles.shortcutsRow}>
+          {onOpenSavedVault && (
+            <TouchableOpacity
+              style={[styles.shortcutPill, { backgroundColor: colors.surfaceElevated }]}
+              onPress={onOpenSavedVault}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="trophy-outline" size={13} color={colors.accent} />
+              <Text style={[styles.shortcutText, { color: colors.accent }]}>Vault</Text>
             </TouchableOpacity>
-          );
-        })}
+          )}
+
+          {onOpenInsights && (
+            <TouchableOpacity
+              style={[styles.shortcutPill, { backgroundColor: colors.surfaceElevated }]}
+              onPress={onOpenInsights}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="pie-chart-outline" size={13} color={colors.textSecondary} />
+              <Text style={[styles.shortcutText, { color: colors.textSecondary }]}>Charts</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       {/* Main Figures: Spent vs Credits vs Daily Safe */}
@@ -146,32 +176,54 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
 const styles = StyleSheet.create({
   container: {
     marginHorizontal: 16,
-    marginTop: 14,
+    marginTop: 12,
     borderRadius: 20,
     borderWidth: 1,
     padding: 16,
   },
+  topHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
   tabBar: {
     flexDirection: 'row',
-    borderRadius: 12,
-    padding: 3,
-    marginBottom: 16,
+    borderRadius: 10,
+    padding: 2.5,
   },
   tabBtn: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
     alignItems: 'center',
   },
   tabBtnText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '500',
+  },
+  shortcutsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  shortcutPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  shortcutText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
   statCol: {
     flex: 1,
@@ -179,8 +231,8 @@ const styles = StyleSheet.create({
   },
   divider: {
     width: 1,
-    height: 38,
-    marginHorizontal: 6,
+    height: 36,
+    marginHorizontal: 4,
   },
   statLabel: {
     fontSize: 10,
@@ -224,7 +276,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
