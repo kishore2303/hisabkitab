@@ -50,6 +50,8 @@ import {
   isCurrentMonth,
   formatCurrency,
 } from './src/utils/formatters';
+import * as Notifications from 'expo-notifications';
+import { configureReminders } from './src/utils/notifications';
 
 import { Header } from './src/components/Header';
 import { SafeToSpendCard } from './src/components/SafeToSpendCard';
@@ -123,6 +125,9 @@ export default function App() {
       // Trigger first-launch onboarding if not completed
       if (!completedOnboarding) {
         setShowOnboarding(true);
+      } else if (Platform.OS !== 'web') {
+        // Ensure scheduled reminders are active
+        await configureReminders(loadedSettings.reminderFrequency);
       }
 
       // Only trigger gentle catch-up banner if user has an established habit (>= 2 days tracked) and missed logging
@@ -138,6 +143,18 @@ export default function App() {
       }
     }
     init();
+  }, []);
+
+  // Handle tapped notification interaction
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const screen = response.notification.request.content.data?.screen;
+      if (screen === 'evening_sweep') {
+        setShowEveningSweep(true);
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   const triggerToast = (msg: string) => {
@@ -180,6 +197,11 @@ export default function App() {
     };
     setSettings(updatedSettings);
     await saveSettings(updatedSettings);
+
+    // Schedule notifications with the OS
+    if (Platform.OS !== 'web') {
+      await configureReminders(reminderFrequency);
+    }
 
     await setOnboardingCompleted(true);
     setShowOnboarding(false);
@@ -413,7 +435,10 @@ export default function App() {
   const handleUpdateSettings = async (newSettings: UserSettings) => {
     setSettings(newSettings);
     await saveSettings(newSettings);
-    triggerToast('Settings updated');
+    if (Platform.OS !== 'web') {
+      await configureReminders(newSettings.reminderFrequency);
+    }
+    triggerToast('Settings updated & reminders scheduled');
   };
 
   // Reset All

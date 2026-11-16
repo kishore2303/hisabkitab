@@ -8,6 +8,7 @@ import {
   ScrollView,
   SafeAreaView,
   TextInput,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -15,6 +16,7 @@ import { THEME } from '../constants/theme';
 import { HabitProfileId, ReminderFrequency, UserSettings } from '../types/expense';
 import { HABIT_OPTIONS } from '../constants/habits';
 import { formatCurrency } from '../utils/formatters';
+import { requestNotificationPermissions } from '../utils/notifications';
 
 interface OnboardingModalProps {
   visible: boolean;
@@ -146,6 +148,13 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
       } catch {}
     }
     setStep(1);
+  };
+
+  const handleSelectReminderFreq = async (rf: ReminderFrequency) => {
+    setReminderFreq(rf);
+    if (rf !== 'off' && Platform.OS !== 'web') {
+      await requestNotificationPermissions();
+    }
   };
 
   const handleFinish = () => {
@@ -546,7 +555,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                                 borderColor: isSel ? colors.accent : colors.border,
                               },
                             ]}
-                            onPress={() => setReminderFreq(rf.id)}
+                            onPress={() => handleSelectReminderFreq(rf.id)}
                             activeOpacity={0.7}
                           >
                             <Text

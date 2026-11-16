@@ -10,11 +10,16 @@ import {
   SafeAreaView,
   Switch,
   Alert,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
 import { Expense, ReminderFrequency, UserSettings } from '../types/expense';
 import { exportExpensesToCsv } from '../utils/storage';
+import {
+  sendTestNotificationNow,
+  requestNotificationPermissions,
+} from '../utils/notifications';
 
 interface SettingsModalProps {
   visible: boolean;
@@ -63,6 +68,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     settings.reminderFrequency || '3x_daily'
   );
   const [csvPreview, setCsvPreview] = useState<string | null>(null);
+  const [testingNotification, setTestingNotification] = useState(false);
+
+  const handleSelectReminderFreq = async (freq: ReminderFrequency) => {
+    setReminderFreq(freq);
+    if (freq !== 'off' && Platform.OS !== 'web') {
+      const granted = await requestNotificationPermissions();
+      if (!granted) {
+        Alert.alert(
+          'Notification Permission Needed',
+          'Please allow notifications in your phone Settings so HisabKitab can deliver your chosen reminder pings.',
+          [{ text: 'OK' }]
+        );
+      }
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    if (Platform.OS === 'web') {
+      Alert.alert('Push Notifications', 'Daily reminders trigger on your mobile device (Android & iOS).');
+      return;
+    }
+
+    try {
+      setTestingNotification(true);
+      const res = await sendTestNotificationNow();
+      setTestingNotification(false);
+
+      if (res.permissionDenied) {
+        Alert.alert(
+          'Notifications Blocked',
+          'Notifications are disabled for HisabKitab in system settings. Please enable them in Settings > Apps > HisabKitab > Notifications.',
+          [{ text: 'OK' }]
+        );
+      } else if (res.success) {
+        Alert.alert(
+          'Test Reminder Sent! 🔔',
+          'Check your notification drawer or lock screen. A test reminder was delivered. Daily reminder pings are verified and working!',
+          [{ text: 'Great!' }]
+        );
+      } else {
+        Alert.alert('Could Not Send', 'Unable to schedule test notification on this device.');
+      }
+    } catch {
+      setTestingNotification(false);
+      Alert.alert('Error', 'An unexpected error occurred while scheduling the test notification.');
+    }
+  };
 
   const handleSaveSettings = () => {
     const parsedBudget = parseFloat(budgetInput) || settings.monthlyBudget;
@@ -343,7 +395,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             borderColor: isSelected ? colors.accent : colors.border,
                           },
                         ]}
-                        onPress={() => setReminderFreq(opt.id)}
+                        onPress={() => handleSelectReminderFreq(opt.id)}
                         activeOpacity={0.7}
                       >
                         <View style={styles.reminderCardLeft}>
@@ -398,6 +450,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </TouchableOpacity>
                     );
                   })}
+
+                  {reminderFreq !== 'off' && (
+                    <TouchableOpacity
+                      style={[
+                        styles.testReminderBtn,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.borderLight,
+                        },
+                      ]}
+                      onPress={handleSendTestNotification}
+                      activeOpacity={0.7}
+                      disabled={testingNotification}
+                    >
+                      <Ionicons
+                        name="notifications-outline"
+                        size={15}
+                        color={colors.accent}
+                      />
+                      <Text style={[styles.testReminderBtnText, { color: colors.accent }]}>
+                        {testingNotification
+                          ? 'Scheduling test ping...'
+                          : '🔔 Send Test Reminder Now'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
 
@@ -714,5 +792,20 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: '#FFFFFF',
+  },
+  testReminderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 6,
+  },
+  testReminderBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });
