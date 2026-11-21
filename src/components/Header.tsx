@@ -8,6 +8,7 @@ interface HeaderProps {
   streak: StreakData;
   onOpenEveningSweep: () => void;
   onOpenSmartPaste: () => void;
+  onOpenScreenshotScan?: () => void;
   onOpenSettings: () => void;
   theme?: 'dark' | 'light';
 }
@@ -16,6 +17,7 @@ export const Header: React.FC<HeaderProps> = ({
   streak,
   onOpenEveningSweep,
   onOpenSmartPaste,
+  onOpenScreenshotScan,
   onOpenSettings,
   theme = 'dark',
 }) => {
@@ -57,6 +59,18 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Ionicons name="clipboard-outline" size={17} color={colors.accent} />
         </TouchableOpacity>
+
+        {/* Scan History Screenshot */}
+        {onOpenScreenshotScan && (
+          <TouchableOpacity
+            style={[styles.iconBtn, { backgroundColor: colors.surfaceElevated }]}
+            onPress={onOpenScreenshotScan}
+            accessibilityLabel="Scan History Screenshot"
+            activeOpacity={0.7}
+          >
+            <Ionicons name="images-outline" size={17} color={colors.accent} />
+          </TouchableOpacity>
+        )}
 
         {/* Settings & Hub */}
         <TouchableOpacity

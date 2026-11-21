@@ -70,6 +70,7 @@ import { CatchUpBanner } from './src/components/CatchUpBanner';
 import { OnboardingModal } from './src/components/OnboardingModal';
 import { QuickAdjustModal } from './src/components/QuickAdjustModal';
 import { MarketRunModal } from './src/components/MarketRunModal';
+import { ScreenshotImportModal } from './src/components/ScreenshotImportModal';
 
 export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -99,6 +100,7 @@ export default function App() {
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [adjustingChip, setAdjustingChip] = useState<QuickChip | null>(null);
   const [showMarketRun, setShowMarketRun] = useState(false);
+  const [showScreenshotScan, setShowScreenshotScan] = useState(false);
 
   // Toast notification
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -378,6 +380,24 @@ export default function App() {
     triggerToast(`🔥 Wrapped up day! -${formatCurrency(total, settings.currencySymbol)} across ${items.length} items logged.`);
   };
 
+  // Batch Confirm from Screenshot Scan
+  const handleConfirmBatchScreenshot = async (newExpenses: Expense[]) => {
+    if (!newExpenses || newExpenses.length === 0) return;
+
+    const updated = [...newExpenses, ...expenses];
+    setExpenses(updated);
+    await saveExpenses(updated);
+    await updateStreakOnActive();
+
+    const totalExpense = newExpenses
+      .filter((e) => e.type === 'expense')
+      .reduce((sum, e) => sum + e.amount, 0);
+
+    triggerToast(
+      `✓ Logged ${newExpenses.length} transactions (${formatCurrency(totalExpense, settings.currencySymbol)}) from screenshot!`
+    );
+  };
+
   // Add Saved Impulse Action
   const handleAddImpulseItem = async (title: string, amount: number) => {
     const updated = await addSavedImpulse(title, amount);
@@ -523,6 +543,7 @@ export default function App() {
         streak={streak}
         onOpenEveningSweep={() => setShowEveningSweep(true)}
         onOpenSmartPaste={() => setShowSmartPaste(true)}
+        onOpenScreenshotScan={() => setShowScreenshotScan(true)}
         onOpenSettings={() => setShowSettings(true)}
         theme={settings.theme}
       />
@@ -576,6 +597,7 @@ export default function App() {
           onOpenCustomAdd={() => setShowQuickAdd(true)}
           onOpenManageChips={() => setShowManageChips(true)}
           onOpenMarketRun={() => setShowMarketRun(true)}
+          onOpenScreenshotScan={() => setShowScreenshotScan(true)}
           settings={settings}
           theme={settings.theme}
         />
@@ -665,6 +687,15 @@ export default function App() {
         visible={showSmartPaste}
         onClose={() => setShowSmartPaste(false)}
         onConfirm={handleConfirmSmsExpense}
+        onOpenScreenshotScan={() => setShowScreenshotScan(true)}
+        settings={settings}
+        theme={settings.theme}
+      />
+
+      <ScreenshotImportModal
+        visible={showScreenshotScan}
+        onClose={() => setShowScreenshotScan(false)}
+        onConfirmBatch={handleConfirmBatchScreenshot}
         settings={settings}
         theme={settings.theme}
       />

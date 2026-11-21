@@ -28,6 +28,7 @@ interface SmartPasteModalProps {
     merchant: string,
     type: TransactionType
   ) => void;
+  onOpenScreenshotScan?: () => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
@@ -55,6 +56,7 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
   visible,
   onClose,
   onConfirm,
+  onOpenScreenshotScan,
   settings,
   theme = 'dark',
 }) => {
@@ -161,6 +163,34 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
             <Text style={[styles.description, { color: colors.textSecondary }]}>
               Paste any bank debit/credit SMS or UPI alert. HisabKitab auto-distinguishes Spent vs Received money.
             </Text>
+
+            {/* Shortcut to Screenshot Scanner */}
+            {onOpenScreenshotScan && (
+              <TouchableOpacity
+                style={[
+                  styles.screenshotPromoBanner,
+                  { backgroundColor: colors.accentLight, borderColor: colors.accent },
+                ]}
+                onPress={() => {
+                  onClose();
+                  onOpenScreenshotScan();
+                }}
+                activeOpacity={0.7}
+              >
+                <View style={styles.promoLeft}>
+                  <Ionicons name="images-outline" size={18} color={colors.accent} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.promoTitle, { color: colors.accent }]}>
+                      Have multiple spends to log?
+                    </Text>
+                    <Text style={[styles.promoSub, { color: colors.textPrimary }]}>
+                      Scan a screenshot of GPay/PhonePe history to batch-add all spends in 1 tap.
+                    </Text>
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.accent} />
+              </TouchableOpacity>
+            )}
 
             {/* Quick Sample Buttons */}
             <View style={styles.sampleSection}>
@@ -404,6 +434,31 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: 10,
     lineHeight: 18,
+  },
+  screenshotPromoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  promoLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    marginRight: 6,
+  },
+  promoTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  promoSub: {
+    fontSize: 10,
+    marginTop: 2,
+    lineHeight: 14,
   },
   sampleSection: {
     marginBottom: 10,
