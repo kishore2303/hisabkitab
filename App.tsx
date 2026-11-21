@@ -129,7 +129,9 @@ export default function App() {
         setShowOnboarding(true);
       } else if (Platform.OS !== 'web') {
         // Ensure scheduled reminders are active
-        await configureReminders(loadedSettings.reminderFrequency);
+        await configureReminders(loadedSettings.reminderFrequency).catch((err) => {
+          console.warn('Reminders configuration skipped', err);
+        });
       }
 
       // Only trigger gentle catch-up banner if user has an established habit (>= 2 days tracked) and missed logging
@@ -150,13 +152,17 @@ export default function App() {
   // Handle tapped notification interaction
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const screen = response.notification.request.content.data?.screen;
-      if (screen === 'evening_sweep') {
-        setShowEveningSweep(true);
-      }
-    });
-    return () => sub.remove();
+    try {
+      const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+        const screen = response?.notification?.request?.content?.data?.screen;
+        if (screen === 'evening_sweep') {
+          setShowEveningSweep(true);
+        }
+      });
+      return () => sub?.remove?.();
+    } catch (err) {
+      console.warn('Notifications listener unavailable', err);
+    }
   }, []);
 
   const triggerToast = (msg: string) => {

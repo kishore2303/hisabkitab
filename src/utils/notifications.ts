@@ -5,14 +5,20 @@ import { ReminderFrequency } from '../types/expense';
 const CHANNEL_ID = 'hisabkitab_reminders';
 
 // Ensure foreground notifications present a banner and sound
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
+if (Platform.OS !== 'web') {
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+  } catch {
+    // Ignore in unsupported environments
+  }
+}
 
 /**
  * Configure Android notification channels and base handler
