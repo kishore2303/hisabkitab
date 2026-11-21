@@ -116,7 +116,10 @@ function isBankOrAccountLine(line: string): boolean {
   if (l.includes('debited from') || l.includes('credited to')) return true;
   if (/^(a\/c|ac|account|card)\b/i.test(l)) return true;
   if (/\b(a\/c|ac|account|card)\s*(no\.?|ending|number)?\s*[\d•\*x\-]+/i.test(l)) return true;
-  if (/^[•\*x\s\d\-]+$/i.test(l)) return true;
+  // Masked account numbers: must contain masked characters (•, *, x, X) along with digits
+  if (/[•\*xX]/.test(line) && /\d+/.test(line)) return true;
+  // Long bank account numbers (10 to 18 digits)
+  if (/\b\d{10,18}\b/.test(l)) return true;
   return false;
 }
 
@@ -352,7 +355,7 @@ export function inferCategoryFromMerchant(merchant: string): CategoryId {
 
 function cleanMerchantName(raw: string): string {
   let cleaned = raw
-    .replace(/^(paid to|payment to|sent to|money sent to|transferred to|transfer to)\s+/i, '')
+    .replace(/^(paid to|payment to|sent to|money sent to|transferred to|transfer to|to)\s+/i, '')
     .replace(/^(received from|money received from|refund from|cashback from|from)\s+/i, '')
     .replace(/^to:\s*/i, '')
     .replace(/^[•\-\*\>]\s*/, '')
@@ -364,9 +367,9 @@ function cleanMerchantName(raw: string): string {
   // Strip @upi or UPI ID handles
   cleaned = cleaned.replace(/@\w+$/i, '').trim();
 
-  // Strip any trailing amount or currency pattern
+  // Strip any trailing amount or currency pattern (including OCR symbols)
   cleaned = cleaned
-    .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR)?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?$/gi, '')
+    .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?$/gi, '')
     .trim();
 
   // Capitalize neatly
@@ -382,20 +385,19 @@ function cleanMerchantName(raw: string): string {
 
 /**
  * Parses a line to check if it contains a genuine transaction amount.
- * Strictly excludes dates, bank accounts, battery/network percentages, and noise words.
+ * Broadly matches Indian Rupee formats and OCR variations while strictly guarding bank/date lines.
  */
 function extractAmountFromLine(line: string): { amount: number; isIncome: boolean } | null {
   const l = line.toLowerCase().trim();
 
   // Hard exclusions
   if (isBalanceOrPromoLine(l)) return null;
-  if (isBankOrAccountLine(l)) return null;
-  if (isDateOrTimeLine(l)) return null;
   if (/\b(order|ref|utr|google transaction id|ref no)\b/i.test(l)) return null;
   if (l.includes('%') || l.includes('kb/s') || l.includes('mb/s')) return null;
 
-  // Pattern 1: Explicit Rupee Symbol ₹, Rs., INR, or OCR-misread ? (e.g. "₹15", "₹ 240.50", "Rs 50", "Rs.100", "INR 500")
-  const currencyRegex = /(?:^|[^\w])(?:₹|Rs\.?|INR|\?)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
+  // Pattern 1: Explicit Rupee Symbol ₹, Rs., INR, or common OCR misreads (?, *, ', ", `, F, ;)
+  // e.g. "₹15", "₹ 240.50", "Rs 50", "Rs.100", "INR 500", "* 65", "F 180", "' 50"
+  const currencyRegex = /(?:^|[^\w])(?:₹|Rs\.?|INR|[\?\*\'\"\`F;])\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
   const match = line.match(currencyRegex);
   if (match) {
     const rawVal = parseFloat(match[1].replace(/,/g, ''));
@@ -410,25 +412,29 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
     }
   }
 
-  // Pattern 2: Signed amounts at beginning of token: "+ ₹150", "- ₹15", "+ 500.00", "- 40.00"
-  // Sign MUST be at beginning of string or preceded by whitespace (never a hyphen in words like "REF-1234" or "SBI - 4321")
-  const signAmountRegex = /(?:^|\s)([\+\-–])\s*(?:[₹\?]|Rs\.?)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)(?:\s|$)/;
-  const signMatch = line.match(signAmountRegex);
-  if (signMatch) {
-    const rawVal = parseFloat(signMatch[2].replace(/,/g, ''));
-    if (!isNaN(rawVal) && rawVal > 0 && rawVal <= 200000) {
-      const isIncome = signMatch[1] === '+';
-      return { amount: rawVal, isIncome };
+  // Pattern 2: Signed amounts at beginning of token: "+ ₹150", "- ₹15", "+ 500", "- 40"
+  if (!isBankOrAccountLine(l)) {
+    const signAmountRegex = /(?:^|\s)([\+\-–])\s*(?:[₹\?]|Rs\.?)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)(?:\s|$)/;
+    const signMatch = line.match(signAmountRegex);
+    if (signMatch) {
+      const rawVal = parseFloat(signMatch[2].replace(/,/g, ''));
+      if (!isNaN(rawVal) && rawVal > 0 && rawVal <= 200000) {
+        const isIncome = signMatch[1] === '+';
+        return { amount: rawVal, isIncome };
+      }
     }
   }
 
-  // Pattern 3: Standalone clean decimal numbers: e.g. "240.00", "15.00"
-  const decimalRegex = /^\s*([0-9]{1,3}(?:,[0-9]{2,3})*\.[0-9]{2})\s*$/;
-  const decMatch = line.match(decimalRegex);
-  if (decMatch) {
-    const rawVal = parseFloat(decMatch[1].replace(/,/g, ''));
-    if (!isNaN(rawVal) && rawVal > 0 && rawVal <= 200000) {
-      return { amount: rawVal, isIncome: false };
+  // Pattern 3: Standalone number on its own line: e.g. "65", "180", "240.00", "50"
+  // When OCR completely drops the currency symbol, a single line containing just the amount digits
+  if (!isDateOrTimeLine(l) && !isBankOrAccountLine(l) && !/^(19|20)\d\d$/.test(l)) {
+    const standaloneNumRegex = /^\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s*$/;
+    const numMatch = line.match(standaloneNumRegex);
+    if (numMatch) {
+      const rawVal = parseFloat(numMatch[1].replace(/,/g, ''));
+      if (!isNaN(rawVal) && rawVal >= 5 && rawVal <= 200000) {
+        return { amount: rawVal, isIncome: false };
+      }
     }
   }
 
@@ -474,7 +480,7 @@ export function parseUpiHistoryText(rawText: string): ParsedHistoryItem[] {
 
     // Strategy 1: Check same line after removing the entire currency/amount expression
     const cleanedSameLine = line
-      .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR)?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?/gi, '')
+      .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?/gi, '')
       .trim();
 
     if (cleanedSameLine.length >= 3 && !isIgnoredMerchantLine(cleanedSameLine)) {
@@ -553,6 +559,30 @@ export function parseUpiHistoryText(rawText: string): ParsedHistoryItem[] {
  */
 export const SAMPLE_HISTORY_SCREENSHOTS = [
   {
+    id: 'phonepe-sample',
+    title: 'PhonePe Commute & Market',
+    description: 'Auto ride, Blinkit & Coconut (with bank details)',
+    text: `History
+Auto Rickshaw Ride
+Paid to
+₹ 65
+Debited from
+State Bank of India - 4321
+Today, 10:15 AM
+
+Blinkit Daily Needs
+Paid to
+₹ 180
+Debited from
+HDFC Bank - 8812
+Yesterday, 07:45 PM
+
+Tender Coconut Stall
+Paid to
+₹ 50
+Yesterday, 04:30 PM`,
+  },
+  {
     id: 'gpay-sample',
     title: 'Google Pay Daily Run',
     description: 'Chai, Milk, Veggies & Lunch share',
@@ -577,30 +607,6 @@ Received from Rahul Sharma
 + ₹ 500
 13 Nov 2026, 02:30 pm
 Completed`,
-  },
-  {
-    id: 'phonepe-sample',
-    title: 'PhonePe Commute & Market',
-    description: 'Auto ride, Blinkit & Coconut (with bank details)',
-    text: `History
-Auto Rickshaw Ride
-Paid to
-₹ 65
-Debited from
-State Bank of India - 4321
-Today, 10:15 AM
-
-Blinkit Daily Needs
-Paid to
-₹ 180
-Debited from
-HDFC Bank - 8812
-Yesterday, 07:45 PM
-
-Tender Coconut Stall
-Paid to
-₹ 50
-Yesterday, 04:30 PM`,
   },
   {
     id: 'paytm-sample',

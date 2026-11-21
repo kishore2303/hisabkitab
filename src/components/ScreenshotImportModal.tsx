@@ -86,9 +86,10 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setParsedItems(items);
 
     if (items.length === 0) {
+      setShowRawDrawer(true);
       Alert.alert(
-        'No Transactions Found',
-        'Could not automatically detect transaction amounts in this image. Tap "View / Edit Raw Text" to inspect what was read, or try a clearer screenshot.'
+        'No Transactions Detected',
+        'Could not automatically detect spends in this image. Review the extracted text displayed below to see what was recognized, edit if needed, or tap "+ Add Spend Manually".'
       );
     }
   };
@@ -421,6 +422,65 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                       </Text>
                     </TouchableOpacity>
                   </View>
+
+                  {/* Raw Text Inspector when OCR read text but no amounts were detected */}
+                  {rawOcrText ? (
+                    <View
+                      style={[
+                        styles.rawInspectCard,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.accent,
+                        },
+                      ]}
+                    >
+                      <View style={styles.rawInspectHeader}>
+                        <Ionicons name="document-text-outline" size={16} color={colors.accent} />
+                        <Text style={[styles.rawInspectTitle, { color: colors.textPrimary }]}>
+                          Raw Text Extracted from Screenshot
+                        </Text>
+                      </View>
+                      <Text style={[styles.rawInspectSub, { color: colors.textMuted }]}>
+                        Review what was read from your image below, fix any typo, or add a spend:
+                      </Text>
+                      <TextInput
+                        style={[
+                          styles.rawTextInput,
+                          {
+                            backgroundColor: colors.surface,
+                            color: colors.textPrimary,
+                            borderColor: colors.borderLight,
+                          },
+                        ]}
+                        multiline
+                        numberOfLines={5}
+                        value={rawOcrText}
+                        onChangeText={setRawOcrText}
+                      />
+                      <View style={styles.rawActionRow}>
+                        <TouchableOpacity
+                          style={[styles.reparseBtn, { backgroundColor: colors.accent, flex: 1 }]}
+                          onPress={() => processExtractedText(rawOcrText)}
+                        >
+                          <Text style={styles.reparseBtnText}>Re-scan Text</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[
+                            styles.manualAddBtn,
+                            {
+                              backgroundColor: colors.surface,
+                              borderColor: colors.borderLight,
+                            },
+                          ]}
+                          onPress={handleAddNewItem}
+                        >
+                          <Text style={[styles.manualAddBtnText, { color: colors.accent }]}>
+                            + Add Manually
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : null}
 
                   {/* Sample Test Scenarios */}
                   <View style={styles.samplesSection}>
@@ -1386,6 +1446,44 @@ const styles = StyleSheet.create({
   batchConfirmBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
+    fontWeight: '700',
+  },
+  rawInspectCard: {
+    marginTop: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+  },
+  rawInspectHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  rawInspectTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  rawInspectSub: {
+    fontSize: 11,
+    marginBottom: 8,
+  },
+  rawActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  manualAddBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  manualAddBtnText: {
+    fontSize: 12,
     fontWeight: '700',
   },
 });
