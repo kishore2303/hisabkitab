@@ -124,9 +124,7 @@ function isBankOrAccountLine(line: string): boolean {
   if (l.includes('debited from') || l.includes('credited to')) return true;
   if (/^(a\/c|ac|account|card)\b/i.test(l)) return true;
   if (/\b(a\/c|ac|account|card)\s*(no\.?|ending|number)?\s*[\d•\*x\-]+/i.test(l)) return true;
-  // Masked account numbers: must contain masked characters (•, *, x, X) along with digits
   if (/[•\*xX]/.test(line) && /\d+/.test(line)) return true;
-  // Long bank account numbers (10 to 18 digits)
   if (/\b\d{10,18}\b/.test(l)) return true;
   return false;
 }
@@ -191,7 +189,6 @@ function isIgnoredMerchantLine(line: string): boolean {
     isBankOrAccountLine(line) ||
     isBalanceOrPromoLine(line) ||
     isDateOrTimeLine(line) ||
-    // Line containing currency symbol or standalone amount is NOT a merchant!
     extractAmountFromLine(line) !== null
   );
 }
@@ -409,9 +406,9 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
   if (/\b(order|ref|utr|google transaction id|ref no)\b/i.test(l)) return null;
   if (l.includes('%') || l.includes('kb/s') || l.includes('mb/s')) return null;
 
-  // Pattern 1: Explicit Rupee Symbol ₹, Rs., INR, or common OCR misreads (?, *, ', ", `, F, ;)
+  // Pattern 1: Explicit Rupee Symbol ₹, Rs., INR, or common OCR misreads (?, *, ', ", `, F, ;, ~)
   // e.g. "₹15", "₹ 240.50", "Rs 50", "Rs.100", "INR 500", "* 65", "F 180", "' 50"
-  const currencyRegex = /(?:^|[^\w])(?:₹|Rs\.?|INR|[\?\*\'\"\`F;])\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
+  const currencyRegex = /(?:^|[^\w])(?:₹|Rs\.?|INR|[\?\*\'\"\`F;~])\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
   const match = line.match(currencyRegex);
   if (match) {
     const rawVal = parseFloat(match[1].replace(/,/g, ''));
@@ -427,7 +424,7 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
   }
 
   // Pattern 2: Explicit "Amount: 65", "Amount : ₹65", "Paid: 65", "Total: 120"
-  const amountPrefixRegex = /\b(?:amount|paid|total)\s*[:\-]?\s*(?:[₹\?]|Rs\.?)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
+  const amountPrefixRegex = /\b(?:amount|paid|total|debited|credited|transfer|sent|received)\s*[:\-]?\s*(?:[₹\?]|Rs\.?)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
   const prefixMatch = line.match(amountPrefixRegex);
   if (prefixMatch) {
     const rawVal = parseFloat(prefixMatch[1].replace(/,/g, ''));
@@ -446,7 +443,31 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
     }
   }
 
-  // Pattern 4: Signed amounts: "+ ₹150", "- ₹15", "+ 500", "- 40"
+  // Pattern 4: Number followed by date, timestamp, or status anywhere in line e.g. "65 Today", "Auto 65 Today", "180 Yesterday"
+  if (!isBankOrAccountLine(l)) {
+    const numWithDateRegex = /\b([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s+(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|completed|successful)\b/i;
+    const dateMatch = line.match(numWithDateRegex);
+    if (dateMatch) {
+      const rawVal = parseFloat(dateMatch[1].replace(/,/g, ''));
+      if (!isNaN(rawVal) && rawVal >= 5 && rawVal <= 200000 && !/^(19|20)\d\d$/.test(dateMatch[1])) {
+        return { amount: rawVal, isIncome: false };
+      }
+    }
+  }
+
+  // Pattern 5: Date, timestamp, or status followed by number e.g. "Today 65", "Yesterday 180", "18 Nov 340"
+  if (!isBankOrAccountLine(l)) {
+    const dateFollowedByNumRegex = /\b(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|completed|successful|paid to|sent to|transfer to)\s+([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\b/i;
+    const dateNumMatch = line.match(dateFollowedByNumRegex);
+    if (dateNumMatch) {
+      const rawVal = parseFloat(dateNumMatch[1].replace(/,/g, ''));
+      if (!isNaN(rawVal) && rawVal >= 5 && rawVal <= 200000 && !/^(19|20)\d\d$/.test(dateNumMatch[1])) {
+        return { amount: rawVal, isIncome: false };
+      }
+    }
+  }
+
+  // Pattern 6: Signed amounts: "+ ₹150", "- ₹15", "+ 500", "- 40"
   if (!isBankOrAccountLine(l)) {
     const signAmountRegex = /(?:^|\s)([\+\-–])\s*(?:[₹\?]|Rs\.?)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)(?:\s|$)/;
     const signMatch = line.match(signAmountRegex);
@@ -459,7 +480,7 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
     }
   }
 
-  // Pattern 5: Line ending in an amount preceded by merchant: e.g. "Paid to Tea Stall 20" or "Swiggy 340"
+  // Pattern 7: Line ending in an amount preceded by merchant: e.g. "Paid to Tea Stall 20" or "Swiggy 340"
   if (!isDateOrTimeLine(l) && !isBankOrAccountLine(l)) {
     const endAmountRegex = /\b([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s*$/;
     const endMatch = line.match(endAmountRegex);
@@ -474,7 +495,7 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
     }
   }
 
-  // Pattern 6: Standalone number on its own line: e.g. "65", "180", "240.00", "50"
+  // Pattern 8: Standalone number on its own line: e.g. "65", "180", "240.00", "50"
   if (!isDateOrTimeLine(l) && !isBankOrAccountLine(l) && !/^(19|20)\d\d$/.test(l)) {
     const standaloneNumRegex = /^\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s*$/;
     const numMatch = line.match(standaloneNumRegex);
@@ -526,13 +547,25 @@ export function parseUpiHistoryText(rawText: string): ParsedHistoryItem[] {
     // Find the payee / merchant name
     let candidateMerchant = '';
 
-    // Strategy 1: Check same line after removing the entire currency/amount expression
-    const cleanedSameLine = line
-      .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?(?:\/\-)?/gi, '')
-      .trim();
+    // Strategy 1A: If the line has text BEFORE the amount (e.g. "Auto Rickshaw Ride 65 Today" or "Swiggy 340")
+    const amountIdx = line.search(new RegExp(`(?:^|[^\\w])(?:[₹\\?]|Rs\\.?|INR|[\\*\\\'\\\"\\\`F;~])?\\s*${amount}\\b`));
+    if (amountIdx > 2) {
+      const beforeAmount = line.slice(0, amountIdx).trim();
+      if (beforeAmount.length >= 3 && !isIgnoredMerchantLine(beforeAmount)) {
+        candidateMerchant = cleanMerchantName(beforeAmount);
+      }
+    }
 
-    if (cleanedSameLine.length >= 3 && !isIgnoredMerchantLine(cleanedSameLine)) {
-      candidateMerchant = cleanMerchantName(cleanedSameLine);
+    // Strategy 1B: Check entire same line after removing amount & trailing date
+    if (!candidateMerchant) {
+      const cleanedSameLine = line
+        .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?(?:\/\-)?/gi, '')
+        .replace(/\b(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|completed|successful|debited|credited|from)\b.*$/i, '')
+        .trim();
+
+      if (cleanedSameLine.length >= 3 && !isIgnoredMerchantLine(cleanedSameLine)) {
+        candidateMerchant = cleanMerchantName(cleanedSameLine);
+      }
     }
 
     // Strategy 2: Look backwards 1 to 4 lines (handles PhonePe, GPay, Paytm)
