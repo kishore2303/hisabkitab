@@ -31,6 +31,14 @@ const NOISE_WORDS = [
   'failed',
   'debited from',
   'credited to',
+  'debited by',
+  'debited',
+  'credited by',
+  'credited',
+  'amount',
+  'amount:',
+  'paid',
+  'paid:',
   'upi id',
   'upi transaction id',
   'google transaction id',
@@ -160,9 +168,9 @@ function isNoiseOrStatusLine(line: string): boolean {
 
   if (NOISE_WORDS.some((nw) => l === nw)) return true;
 
-  // Single prefixes that are alone on their line (e.g. "Paid to" without payee name)
+  // Single prefixes that are alone on their line
   const strippedPrefix = l
-    .replace(/^(paid to|payment to|transferred to|transfer to|sent to|received from|from|to)\s*/i, '')
+    .replace(/^(paid to:?|payment to:?|transferred to:?|transfer to:?|sent to:?|received from:?|amount:?|amount|debited by|debited|credited by|credited|from|to)\s*/i, '')
     .trim();
   if (strippedPrefix.length === 0) return true;
 
@@ -355,8 +363,8 @@ export function inferCategoryFromMerchant(merchant: string): CategoryId {
 
 function cleanMerchantName(raw: string): string {
   let cleaned = raw
-    .replace(/^(paid to|payment to|sent to|money sent to|transferred to|transfer to|to)\s+/i, '')
-    .replace(/^(received from|money received from|refund from|cashback from|from)\s+/i, '')
+    .replace(/^(paid to:?|payment to:?|sent to:?|money sent to:?|transferred to:?|transfer to:?|to:?|amount:?|amount|debited by|debited)\s+/i, '')
+    .replace(/^(received from:?|money received from:?|refund from:?|cashback from:?|from:?|credited by|credited)\s+/i, '')
     .replace(/^to:\s*/i, '')
     .replace(/^[•\-\*\>]\s*/, '')
     .trim();
@@ -364,12 +372,18 @@ function cleanMerchantName(raw: string): string {
   // Strip trailing bank/payment info e.g. "Swiggy • ICICI Bank - 1234"
   cleaned = cleaned.replace(/\s*[•\-–]\s*(icici|hdfc|sbi|axis|bank|account|debited).*$/i, '').trim();
 
+  // If contains a date or debited from, chop off everything from that point onwards
+  const splitIdx = cleaned.search(/\s+(?:debited|credited|from|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|today|yesterday)\b/i);
+  if (splitIdx > 2) {
+    cleaned = cleaned.substring(0, splitIdx).trim();
+  }
+
   // Strip @upi or UPI ID handles
   cleaned = cleaned.replace(/@\w+$/i, '').trim();
 
-  // Strip any trailing amount or currency pattern (including OCR symbols)
+  // Strip any trailing amount or currency pattern (including OCR symbols and slash notation)
   cleaned = cleaned
-    .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?$/gi, '')
+    .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?(?:\/\-)?$/gi, '')
     .trim();
 
   // Capitalize neatly
@@ -384,8 +398,8 @@ function cleanMerchantName(raw: string): string {
 }
 
 /**
- * Parses a line to check if it contains a genuine transaction amount.
- * Broadly matches Indian Rupee formats and OCR variations while strictly guarding bank/date lines.
+ * Super-resilient amount extractor: handles Indian Rupee formatting, OCR variations,
+ * 'Amount: X', 'X/-', same-line 'Paid to Merchant X', and standalone numbers.
  */
 function extractAmountFromLine(line: string): { amount: number; isIncome: boolean } | null {
   const l = line.toLowerCase().trim();
@@ -412,7 +426,27 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
     }
   }
 
-  // Pattern 2: Signed amounts at beginning of token: "+ ₹150", "- ₹15", "+ 500", "- 40"
+  // Pattern 2: Explicit "Amount: 65", "Amount : ₹65", "Paid: 65", "Total: 120"
+  const amountPrefixRegex = /\b(?:amount|paid|total)\s*[:\-]?\s*(?:[₹\?]|Rs\.?)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
+  const prefixMatch = line.match(amountPrefixRegex);
+  if (prefixMatch) {
+    const rawVal = parseFloat(prefixMatch[1].replace(/,/g, ''));
+    if (!isNaN(rawVal) && rawVal > 0 && rawVal <= 200000) {
+      return { amount: rawVal, isIncome: false };
+    }
+  }
+
+  // Pattern 3: Indian slash amount notation: "65/-", "₹65/-", "150 /-"
+  const slashRegex = /\b([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s*\/\-/;
+  const slashMatch = line.match(slashRegex);
+  if (slashMatch) {
+    const rawVal = parseFloat(slashMatch[1].replace(/,/g, ''));
+    if (!isNaN(rawVal) && rawVal > 0 && rawVal <= 200000) {
+      return { amount: rawVal, isIncome: false };
+    }
+  }
+
+  // Pattern 4: Signed amounts: "+ ₹150", "- ₹15", "+ 500", "- 40"
   if (!isBankOrAccountLine(l)) {
     const signAmountRegex = /(?:^|\s)([\+\-–])\s*(?:[₹\?]|Rs\.?)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)(?:\s|$)/;
     const signMatch = line.match(signAmountRegex);
@@ -425,8 +459,22 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
     }
   }
 
-  // Pattern 3: Standalone number on its own line: e.g. "65", "180", "240.00", "50"
-  // When OCR completely drops the currency symbol, a single line containing just the amount digits
+  // Pattern 5: Line ending in an amount preceded by merchant: e.g. "Paid to Tea Stall 20" or "Swiggy 340"
+  if (!isDateOrTimeLine(l) && !isBankOrAccountLine(l)) {
+    const endAmountRegex = /\b([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s*$/;
+    const endMatch = line.match(endAmountRegex);
+    if (endMatch) {
+      const rawVal = parseFloat(endMatch[1].replace(/,/g, ''));
+      if (!isNaN(rawVal) && rawVal >= 5 && rawVal <= 200000 && !/^(19|20)\d\d$/.test(endMatch[1])) {
+        const beforeNum = line.slice(0, line.lastIndexOf(endMatch[1])).trim();
+        if (beforeNum.length >= 3) {
+          return { amount: rawVal, isIncome: false };
+        }
+      }
+    }
+  }
+
+  // Pattern 6: Standalone number on its own line: e.g. "65", "180", "240.00", "50"
   if (!isDateOrTimeLine(l) && !isBankOrAccountLine(l) && !/^(19|20)\d\d$/.test(l)) {
     const standaloneNumRegex = /^\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s*$/;
     const numMatch = line.match(standaloneNumRegex);
@@ -480,7 +528,7 @@ export function parseUpiHistoryText(rawText: string): ParsedHistoryItem[] {
 
     // Strategy 1: Check same line after removing the entire currency/amount expression
     const cleanedSameLine = line
-      .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?/gi, '')
+      .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?(?:\/\-)?/gi, '')
       .trim();
 
     if (cleanedSameLine.length >= 3 && !isIgnoredMerchantLine(cleanedSameLine)) {
