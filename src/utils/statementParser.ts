@@ -48,8 +48,10 @@ export function cleanBankNarration(raw: string): string {
     // Remove reference / check / ACH codes
     .replace(/\b(?:ach|pos|ref|chq|txn|val)\s*[:\-]?\s*[0-9a-z]{6,20}\b/gi, '')
     .replace(/\b[0-9]{8,20}\b/g, '')
-    // Remove Transfer to/from
+    // Remove Transfer to/from & Paid to / Received from
     .replace(/^TRANSFER\s+(?:TO|FROM)\s+/i, '')
+    .replace(/^PAID\s+TO\s+/i, '')
+    .replace(/^RECEIVED\s+FROM\s+/i, '')
     // Remove UPI prefixes and VPAs
     .replace(/^UPI\/(?:DR|CR)\/\d+\//i, '')
     .replace(/^UPI-([A-Z0-9_\s]+)-/i, '$1 ')
@@ -82,6 +84,13 @@ export function cleanBankNarration(raw: string): string {
  */
 function detectBankName(text: string): string {
   const l = text.toLowerCase();
+  if (
+    l.includes('phonepe') ||
+    l.includes('transaction statement for') ||
+    l.includes('support.phonepe.com')
+  ) {
+    return 'PhonePe Statement';
+  }
   if (l.includes('hdfc')) return 'HDFC Bank';
   if (l.includes('state bank of india') || l.includes('sbi')) return 'State Bank of India';
   if (l.includes('icici')) return 'ICICI Bank';
@@ -91,15 +100,23 @@ function detectBankName(text: string): string {
   if (l.includes('credit card') || l.includes('sbi card') || l.includes('onecard')) {
     return 'Credit Card Statement';
   }
-  if (l.includes('phonepe')) return 'PhonePe Summary';
   if (l.includes('google pay') || l.includes('gpay')) return 'Google Pay Statement';
   return 'Bank Statement';
 }
 
 /**
- * Extracts statement period (e.g. "01/11/2026 to 15/11/2026")
+ * Extracts statement period (e.g. "01/11/2026 to 15/11/2026" or "22 Oct, 2026 - 21 Nov, 2026")
  */
 function detectStatementPeriod(text: string): string | undefined {
+  // Format 1: "22 Oct, 2026 - 21 Nov, 2026"
+  const rangeMatch = text.match(
+    /\b(\d{1,2}\s+[A-Za-z]+,?\s+\d{4}\s*-\s*\d{1,2}\s+[A-Za-z]+,?\s+\d{4})\b/
+  );
+  if (rangeMatch) {
+    return rangeMatch[1].trim();
+  }
+
+  // Format 2: "Period: 01/11/2026 to 15/11/2026"
   const match = text.match(
     /\b(?:period|statement period|duration)\s*[:\-]?\s*([0-9a-zA-Z\/\-\s]+(?:to|-)[0-9a-zA-Z\/\-\s]+)/i
   );
@@ -110,7 +127,75 @@ function detectStatementPeriod(text: string): string | undefined {
 }
 
 /**
- * Parses individual bank statement row
+ * Parses PhonePe multi-line statement text into ParsedHistoryItem[]
+ */
+export function parsePhonePeStatement(rawText: string): ParsedHistoryItem[] {
+  const lines = rawText.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  const items: ParsedHistoryItem[] = [];
+
+  const dateRegex = /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4}$/i;
+  const timeRegex = /^\d{1,2}:\d{2}\s*(?:am|pm)$/i;
+  const typeRegex = /^(DEBIT|CREDIT)$/i;
+  const amountRegex = /^[à₹Rs\.]\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)$/i;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (dateRegex.test(line)) {
+      const dateStr = line;
+      let timeStr = '';
+      let type: TransactionType = 'expense';
+      let amount = 0;
+      let merchant = '';
+
+      for (let j = i + 1; j < Math.min(lines.length, i + 8); j++) {
+        const nextLine = lines[j];
+        if (timeRegex.test(nextLine)) {
+          timeStr = nextLine;
+        } else if (typeRegex.test(nextLine)) {
+          type = nextLine.toUpperCase() === 'CREDIT' ? 'income' : 'expense';
+        } else {
+          const amtMatch = nextLine.match(amountRegex);
+          if (amtMatch) {
+            amount = parseFloat(amtMatch[1].replace(/,/g, ''));
+          } else if (
+            nextLine.startsWith('Paid to ') ||
+            nextLine.startsWith('Received from ') ||
+            nextLine.startsWith('Top-up Wallet') ||
+            nextLine.startsWith('Electricity bill') ||
+            nextLine.startsWith('Gold Purchased') ||
+            nextLine.startsWith('Water bill')
+          ) {
+            if (!merchant) {
+              merchant = nextLine;
+            }
+          }
+        }
+        if (j > i + 1 && dateRegex.test(nextLine)) break;
+      }
+
+      if (amount > 0 && merchant) {
+        const cleanMerchant = cleanBankNarration(merchant);
+        const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(cleanMerchant);
+
+        items.push({
+          id: `phonepe-stmt-${Date.now()}-${items.length}-${Math.random().toString(36).substr(2, 4)}`,
+          merchant: cleanMerchant,
+          amount,
+          type,
+          categoryId: catId,
+          dateText: `${dateStr} ${timeStr}`.trim(),
+          isMicroUpi: type === 'expense' && amount <= 100,
+          selected: type === 'expense',
+        });
+      }
+    }
+  }
+
+  return items;
+}
+
+/**
+ * Parses individual bank statement row (tabular format)
  */
 function parseStatementRow(
   line: string,
@@ -198,12 +283,12 @@ function parseStatementRow(
     categoryId: catId,
     dateText: dateStr,
     isMicroUpi: type === 'expense' && txnAmount <= 100,
-    selected: true,
+    selected: type === 'expense',
   };
 }
 
 /**
- * Parses raw text from a bank or credit card statement and generates
+ * Parses raw text from a bank, PhonePe, or credit card statement and generates
  * both an itemized transaction list and an executive financial analysis.
  */
 export function parseBankStatement(rawText: string): StatementAnalysis {
@@ -224,15 +309,22 @@ export function parseBankStatement(rawText: string): StatementAnalysis {
   const bankName = detectBankName(rawText);
   const statementPeriod = detectStatementPeriod(rawText);
 
-  const lines = rawText.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-  const transactions: ParsedHistoryItem[] = [];
+  // Check if this is a PhonePe multi-line statement
+  const phonePeTransactions = parsePhonePeStatement(rawText);
+  let transactions: ParsedHistoryItem[] = [];
 
-  lines.forEach((line, idx) => {
-    const item = parseStatementRow(line, idx);
-    if (item) {
-      transactions.push(item);
-    }
-  });
+  if (phonePeTransactions.length > 0) {
+    transactions = phonePeTransactions;
+  } else {
+    // Standard tabular statement parsing (HDFC, SBI, ICICI, etc.)
+    const lines = rawText.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+    lines.forEach((line, idx) => {
+      const item = parseStatementRow(line, idx);
+      if (item) {
+        transactions.push(item);
+      }
+    });
+  }
 
   // Calculate executive analysis
   let totalDebits = 0;
@@ -297,9 +389,9 @@ export function parseBankStatement(rawText: string): StatementAnalysis {
   return {
     bankName,
     statementPeriod,
-    totalDebits,
-    totalCredits,
-    netCashflow,
+    totalDebits: Math.round(totalDebits * 100) / 100,
+    totalCredits: Math.round(totalCredits * 100) / 100,
+    netCashflow: Math.round(netCashflow * 100) / 100,
     debitCount,
     creditCount,
     microUpiCount,
@@ -313,6 +405,91 @@ export function parseBankStatement(rawText: string): StatementAnalysis {
  * Pre-canned realistic test statements for immediate 1-tap testing
  */
 export const SAMPLE_STATEMENTS = [
+  {
+    id: 'phonepe-monthly',
+    bank: 'PhonePe',
+    title: 'PhonePe Transaction Statement',
+    subtitle: '143 txns • Full monthly statement with UPI spends',
+    text: `Transaction Statement for 9985482994
+22 Oct, 2026 - 21 Nov, 2026
+Date Transaction Details Type Amount
+Nov 21, 2026
+03:22 pm
+DEBIT
+₹1,000
+Paid to EO TTD GENERAL ACCOUNT VIRTUAL SEVAS
+Transaction ID T2611211522042277468592
+Nov 21, 2026
+12:53 am
+DEBIT
+₹378
+Paid to MOHD RIYAZ KHAN
+Nov 20, 2026
+09:30 pm
+DEBIT
+₹70
+Paid to NAGESH PS Stores
+Nov 20, 2026
+09:17 pm
+DEBIT
+₹140
+Paid to NAGESH PS Stores
+Nov 20, 2026
+07:42 pm
+DEBIT
+₹1,159
+Paid to Swiggy Ltd
+Nov 20, 2026
+06:20 pm
+DEBIT
+₹165
+Paid to JYOTHI PALIPI
+Nov 20, 2026
+06:11 pm
+DEBIT
+₹25
+Paid to Naguboina Subbarao
+Nov 20, 2026
+06:05 pm
+DEBIT
+₹1,830
+Paid to TELANGANA STATE ROAD TRANSPORT CORPORATION
+Nov 19, 2026
+05:10 pm
+DEBIT
+₹1,000
+Paid to Vallakati Raju
+Nov 18, 2026
+07:50 am
+DEBIT
+₹3,689.35
+Paid to MS TRIMULGHERRY FILLING STATION
+Nov 16, 2026
+09:28 pm
+DEBIT
+₹508.15
+Paid to IRCTC Ticketing
+Nov 15, 2026
+04:37 pm
+DEBIT
+₹448
+Paid to Blinkit
+Nov 14, 2026
+09:09 pm
+DEBIT
+₹5,000
+Paid to SPARK DENTAL CLINIC
+Nov 11, 2026
+10:34 am
+CREDIT
+₹6,500
+Received from SHANKAR HONYAL
+Nov 08, 2026
+04:21 pm
+DEBIT
+₹1,703
+Electricity bill paid 107465669`,
+  },
   {
     id: 'hdfc-monthly',
     bank: 'HDFC Bank',

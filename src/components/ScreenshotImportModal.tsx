@@ -164,7 +164,8 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
             const res = await fetch(asset.uri);
             rawText = await res.text();
           } else {
-            rawText = await extractTextFromPdf(asset.uri);
+            const fileTarget = (asset as any).file || asset.uri;
+            rawText = await extractTextFromPdf(fileTarget, (asset as any).base64);
           }
 
           setLoading(false);
