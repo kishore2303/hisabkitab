@@ -97,13 +97,14 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: false,
-        quality: 1,
+        base64: true,
+        quality: 0.6,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const selectedUri = result.assets[0].uri;
-        setImageUri(selectedUri);
-        await runOcrOnImage(selectedUri);
+        const asset = result.assets[0];
+        setImageUri(asset.uri);
+        await runOcrOnImage(asset.uri, asset.base64);
       }
     } catch (err: any) {
       console.warn('Image picker error', err);
@@ -127,13 +128,14 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
 
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: false,
-        quality: 1,
+        base64: true,
+        quality: 0.6,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const selectedUri = result.assets[0].uri;
-        setImageUri(selectedUri);
-        await runOcrOnImage(selectedUri);
+        const asset = result.assets[0];
+        setImageUri(asset.uri);
+        await runOcrOnImage(asset.uri, asset.base64);
       }
     } catch (err: any) {
       console.warn('Camera error', err);
@@ -141,19 +143,19 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     }
   };
 
-  // Run on-device OCR
-  const runOcrOnImage = async (uri: string) => {
+  // Run OCR
+  const runOcrOnImage = async (uri: string, base64?: string | null) => {
     setLoading(true);
-    setLoadingMessage('Scanning screenshot with on-device AI...');
+    setLoadingMessage('Scanning screenshot & detecting spends...');
 
     try {
-      const extractedText = await extractTextFromImage(uri);
+      const extractedText = await extractTextFromImage(uri, base64);
       setLoading(false);
 
       if (!extractedText || extractedText.trim().length === 0) {
         Alert.alert(
           'Empty Image Text',
-          'No readable text could be recognized. Please try a clearer screenshot.'
+          'No readable text could be recognized in this image. Please ensure amounts and vendor names are clearly visible.'
         );
         return;
       }
@@ -162,8 +164,9 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     } catch (error: any) {
       setLoading(false);
       Alert.alert(
-        'Scan Fallback',
-        'Native on-device OCR is available in Android/iOS builds. You can test immediately using the sample history buttons below or paste text directly!'
+        'Scan Notice',
+        error?.message ||
+          'Could not extract text. You can test immediately using the sample history buttons below or paste raw text.'
       );
     }
   };

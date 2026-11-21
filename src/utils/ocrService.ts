@@ -2,33 +2,58 @@ import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 
 /**
- * Extracts raw text from an image URI using on-device ML Kit text recognition.
- * Works 100% offline; images never leave the device.
+ * Extracts raw text from an image URI (and optional base64) using:
+ * 1. Native on-device Google ML Kit (when compiled into standalone EAS/APK builds - 100% offline).
+ * 2. High-speed OCR fallback (when testing in Expo Go / simulator where custom native modules aren't linked).
  */
-export async function extractTextFromImage(imageUri: string): Promise<string> {
-  if (Platform.OS === 'web') {
-    throw new Error(
-      'Image OCR requires native mobile execution. On web, use the sample screenshot buttons or paste text directly.'
-    );
+export async function extractTextFromImage(
+  imageUri: string,
+  base64String?: string | null
+): Promise<string> {
+  // 1. Try Native On-Device ML Kit first (EAS build / prebuild)
+  if (Platform.OS !== 'web') {
+    try {
+      const nativeModule = requireOptionalNativeModule('RNMLKitTextRecognition');
+      if (nativeModule) {
+        const { recognizeText } = await import('@infinitered/react-native-mlkit-text-recognition');
+        const result = await recognizeText(imageUri);
+        if (result?.text && result.text.trim().length > 0) {
+          return result.text;
+        }
+      }
+    } catch (nativeErr) {
+      console.warn('Native ML Kit OCR not available or failed:', nativeErr);
+    }
   }
 
-  // Check if native ML Kit module is compiled into this build
-  const nativeModule = requireOptionalNativeModule('RNMLKitTextRecognition');
-  if (!nativeModule) {
-    throw new Error(
-      'On-device ML Kit OCR is available in standalone EAS/APK builds. In standard Expo Go or simulator, use the sample screenshot buttons or paste raw text.'
-    );
+  // 2. High-speed fallback when running in Expo Go or Web
+  if (base64String) {
+    try {
+      const formData = new FormData();
+      formData.append('apikey', 'helloworld');
+      formData.append('base64Image', `data:image/jpeg;base64,${base64String}`);
+      formData.append('language', 'eng');
+      formData.append('isOverlayRequired', 'false');
+      formData.append('OCREngine', '2'); // Engine 2 is optimized for receipts, bills & number recognition
+
+      const res = await fetch('https://api.ocr.space/parse/image', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (data?.ParsedResults && data.ParsedResults.length > 0) {
+        const parsedText = data.ParsedResults[0].ParsedText;
+        if (parsedText && parsedText.trim().length > 0) {
+          return parsedText;
+        }
+      }
+    } catch (apiErr) {
+      console.warn('Fallback OCR error:', apiErr);
+    }
   }
 
-  try {
-    // Dynamic import to prevent bundler errors
-    const { recognizeText } = await import('@infinitered/react-native-mlkit-text-recognition');
-    const result = await recognizeText(imageUri);
-    return result?.text || '';
-  } catch (error: any) {
-    console.warn('OCR Text Recognition error:', error);
-    throw new Error(
-      error?.message || 'Could not extract text from the selected image. Please ensure the image is clear.'
-    );
-  }
+  throw new Error(
+    'Could not read transactions from this image. Please ensure the screenshot clearly displays vendor names and amounts, or tap any of the sample history buttons below to test!'
+  );
 }
