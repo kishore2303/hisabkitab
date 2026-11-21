@@ -59,6 +59,8 @@ const NOISE_WORDS = [
   'view details',
   'share receipt',
   'repeat payment',
+  'home',
+  'alerts',
 ];
 
 // Bank names that represent user's payment source, NOT the merchant
@@ -103,8 +105,9 @@ function isDateOrTimeLine(line: string): boolean {
   const dateRegex = new RegExp(`\\b(${MONTH_NAMES})\\b`, 'i');
   if (dateRegex.test(l)) return true;
 
-  // Relative dates
+  // Relative dates: "today", "yesterday", "13 hours ago", "1 day ago", "5 mins ago", "just now"
   if (l.includes('today') || l.includes('yesterday') || l.includes('just now')) return true;
+  if (/\b\d+\s*(?:hours?|days?|mins?|minutes?|secs?|seconds?|weeks?|months?)\s*ago\b/i.test(l)) return true;
 
   // Clock time: "11:20 am", "10:15 pm", "11:20:45", "11:20"
   if (/\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\b/i.test(l)) return true;
@@ -153,7 +156,9 @@ function isBalanceOrPromoLine(line: string): boolean {
     l.includes('recharge bill') ||
     l.includes('loan offer') ||
     l.includes('pre-approved') ||
-    l.includes('credit score')
+    l.includes('credit score') ||
+    l.includes('demo key') ||
+    l.includes('ocr.space')
   );
 }
 
@@ -176,6 +181,7 @@ function isNoiseOrStatusLine(line: string): boolean {
   if (/\b(order|ref|utr|google transaction|upi ref|txn id|ref no)\b/i.test(l)) return true;
   if (l === 'completed' || l === 'successful' || l === 'failed' || l === 'pending') return true;
   if (l.includes('%') || l.includes('kb/s') || l.includes('mb/s')) return true;
+  if (/^[a-z]?\s*ill\s*0?100/i.test(l)) return true; // Status bar battery/signal e.g. "A Ill 0100"
 
   return false;
 }
@@ -370,7 +376,7 @@ function cleanMerchantName(raw: string): string {
   cleaned = cleaned.replace(/\s*[•\-–]\s*(icici|hdfc|sbi|axis|bank|account|debited).*$/i, '').trim();
 
   // If contains a date or debited from, chop off everything from that point onwards
-  const splitIdx = cleaned.search(/\s+(?:debited|credited|from|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|today|yesterday)\b/i);
+  const splitIdx = cleaned.search(/\s+(?:debited|credited|from|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|today|yesterday|\d+\s*(?:hours?|days?|mins?)\s*ago)\b/i);
   if (splitIdx > 2) {
     cleaned = cleaned.substring(0, splitIdx).trim();
   }
@@ -380,7 +386,7 @@ function cleanMerchantName(raw: string): string {
 
   // Strip any trailing amount or currency pattern (including OCR symbols and slash notation)
   cleaned = cleaned
-    .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?(?:\/\-)?$/gi, '')
+    .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;~·•\.])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?(?:\/\-)?$/gi, '')
     .trim();
 
   // Capitalize neatly
@@ -405,21 +411,24 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
   if (isBalanceOrPromoLine(l)) return null;
   if (/\b(order|ref|utr|google transaction id|ref no)\b/i.test(l)) return null;
   if (l.includes('%') || l.includes('kb/s') || l.includes('mb/s')) return null;
+  if (/^[a-z]?\s*ill\s*0?100/i.test(l)) return null; // Status bar battery/signal e.g. "A Ill 0100"
 
-  // Pattern 1: Explicit Rupee Symbol ₹, Rs., INR, or common OCR misreads (?, *, ', ", `, F, ;, ~)
-  // e.g. "₹15", "₹ 240.50", "Rs 50", "Rs.100", "INR 500", "* 65", "F 180", "' 50"
-  const currencyRegex = /(?:^|[^\w])(?:₹|Rs\.?|INR|[\?\*\'\"\`F;~])\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
+  // Pattern 1: Explicit Rupee Symbol ₹, Rs., INR, or common OCR misreads (?, *, ', ", `, F, ;, ~, ·, •, .)
+  // e.g. "₹15", "₹ 240.50", "Rs 50", "Rs.100", "INR 500", "* 65", "F 180", "' 50", "·378"
+  const currencyRegex = /(?:^|[^\w])(?:₹|Rs\.?|INR|[\?\*\'\"\`F;~·•\.])\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i;
   const match = line.match(currencyRegex);
   if (match) {
     const rawVal = parseFloat(match[1].replace(/,/g, ''));
     if (!isNaN(rawVal) && rawVal > 0 && rawVal <= 200000) {
-      const isIncome =
-        line.includes('+') ||
-        l.includes('received') ||
-        l.includes('cashback') ||
-        l.includes('refund') ||
-        l.includes('credited');
-      return { amount: rawVal, isIncome };
+      if (!/^\d{1,2}:\d{2}$/.test(l)) {
+        const isIncome =
+          line.includes('+') ||
+          l.includes('received') ||
+          l.includes('cashback') ||
+          l.includes('refund') ||
+          l.includes('credited');
+        return { amount: rawVal, isIncome };
+      }
     }
   }
 
@@ -445,7 +454,7 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
 
   // Pattern 4: Number followed by date, timestamp, or status anywhere in line e.g. "65 Today", "Auto 65 Today", "180 Yesterday"
   if (!isBankOrAccountLine(l)) {
-    const numWithDateRegex = /\b([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s+(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|completed|successful)\b/i;
+    const numWithDateRegex = /\b([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\s+(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|\d+\s*(?:hours?|days?|mins?)\s*ago|completed|successful)\b/i;
     const dateMatch = line.match(numWithDateRegex);
     if (dateMatch) {
       const rawVal = parseFloat(dateMatch[1].replace(/,/g, ''));
@@ -457,7 +466,7 @@ function extractAmountFromLine(line: string): { amount: number; isIncome: boolea
 
   // Pattern 5: Date, timestamp, or status followed by number e.g. "Today 65", "Yesterday 180", "18 Nov 340"
   if (!isBankOrAccountLine(l)) {
-    const dateFollowedByNumRegex = /\b(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|completed|successful|paid to|sent to|transfer to)\s+([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\b/i;
+    const dateFollowedByNumRegex = /\b(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|\d+\s*(?:hours?|days?|mins?)\s*ago|completed|successful|paid to|sent to|transfer to)\s+([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\b/i;
     const dateNumMatch = line.match(dateFollowedByNumRegex);
     if (dateNumMatch) {
       const rawVal = parseFloat(dateNumMatch[1].replace(/,/g, ''));
@@ -548,7 +557,7 @@ export function parseUpiHistoryText(rawText: string): ParsedHistoryItem[] {
     let candidateMerchant = '';
 
     // Strategy 1A: If the line has text BEFORE the amount (e.g. "Auto Rickshaw Ride 65 Today" or "Swiggy 340")
-    const amountIdx = line.search(new RegExp(`(?:^|[^\\w])(?:[₹\\?]|Rs\\.?|INR|[\\*\\\'\\\"\\\`F;~])?\\s*${amount}\\b`));
+    const amountIdx = line.search(new RegExp(`(?:^|[^\\w])(?:[₹\\?]|Rs\\.?|INR|[\\*\\\'\\\"\\\`F;~·•\\.])?\\s*${amount}\\b`));
     if (amountIdx > 2) {
       const beforeAmount = line.slice(0, amountIdx).trim();
       if (beforeAmount.length >= 3 && !isIgnoredMerchantLine(beforeAmount)) {
@@ -559,8 +568,8 @@ export function parseUpiHistoryText(rawText: string): ParsedHistoryItem[] {
     // Strategy 1B: Check entire same line after removing amount & trailing date
     if (!candidateMerchant) {
       const cleanedSameLine = line
-        .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?(?:\/\-)?/gi, '')
-        .replace(/\b(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|completed|successful|debited|credited|from)\b.*$/i, '')
+        .replace(/[\+\-–]?\s*(?:[₹\?]|Rs\.?|INR|[\*\'\"\`F;~·•\.])?\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?(?:\/\-)?/gi, '')
+        .replace(/\b(?:today|yesterday|just now|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{1,2}:\d{2}|\d+\s*(?:hours?|days?|mins?)\s*ago|completed|successful|debited|credited|from)\b.*$/i, '')
         .trim();
 
       if (cleanedSameLine.length >= 3 && !isIgnoredMerchantLine(cleanedSameLine)) {
