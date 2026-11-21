@@ -48,8 +48,16 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState('Analyzing image...');
   const [parsedItems, setParsedItems] = useState<ParsedHistoryItem[]>([]);
+  const [rawOcrText, setRawOcrText] = useState('');
+  const [showRawDrawer, setShowRawDrawer] = useState(false);
+
+  // In-place editing state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingMerchant, setEditingMerchant] = useState('');
+  const [editingAmountId, setEditingAmountId] = useState<string | null>(null);
+  const [editingAmountVal, setEditingAmountVal] = useState('');
+
+  // Manual fallback state
   const [manualText, setManualText] = useState('');
   const [showManualInput, setShowManualInput] = useState(false);
 
@@ -58,7 +66,10 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setImageUri(null);
     setLoading(false);
     setParsedItems([]);
+    setRawOcrText('');
+    setShowRawDrawer(false);
     setEditingId(null);
+    setEditingAmountId(null);
     setShowManualInput(false);
     setManualText('');
   };
@@ -70,12 +81,14 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
 
   // Process raw text through our UPI history parser
   const processExtractedText = (text: string) => {
+    setRawOcrText(text);
     const items = parseUpiHistoryText(text);
     setParsedItems(items);
+
     if (items.length === 0) {
       Alert.alert(
         'No Transactions Found',
-        'Could not detect amounts (₹) or transactions in this image. Please ensure the screenshot clearly shows your UPI transaction list.'
+        'Could not automatically detect transaction amounts in this image. Tap "View / Edit Raw Text" to inspect what was read, or try a clearer screenshot.'
       );
     }
   };
@@ -98,7 +111,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
         mediaTypes: ['images'],
         allowsEditing: false,
         base64: true,
-        quality: 0.6,
+        quality: 0.5,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -129,7 +142,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: false,
         base64: true,
-        quality: 0.6,
+        quality: 0.5,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -155,7 +168,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       if (!extractedText || extractedText.trim().length === 0) {
         Alert.alert(
           'Empty Image Text',
-          'No readable text could be recognized in this image. Please ensure amounts and vendor names are clearly visible.'
+          'No readable text could be recognized. Please ensure the screenshot clearly displays vendor names and amounts.'
         );
         return;
       }
@@ -196,6 +209,32 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setParsedItems((prev) => prev.map((i) => ({ ...i, selected: nextState })));
   };
 
+  // Delete unwanted item
+  const handleDeleteItem = (id: string) => {
+    if (settings.enableHaptics) {
+      try {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      } catch {}
+    }
+    setParsedItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  // Add missed item manually
+  const handleAddNewItem = () => {
+    const newItem: ParsedHistoryItem = {
+      id: `manual-item-${Date.now()}`,
+      merchant: 'New Spend',
+      amount: 50,
+      type: 'expense',
+      categoryId: 'food',
+      isMicroUpi: true,
+      selected: true,
+    };
+    setParsedItems((prev) => [newItem, ...prev]);
+    setEditingId(newItem.id);
+    setEditingMerchant(newItem.merchant);
+  };
+
   // Change category of an item
   const handleChangeCategory = (id: string, newCat: CategoryId) => {
     setParsedItems((prev) =>
@@ -204,12 +243,12 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   };
 
   // Edit merchant name
-  const handleStartEdit = (item: ParsedHistoryItem) => {
+  const handleStartEditMerchant = (item: ParsedHistoryItem) => {
     setEditingId(item.id);
     setEditingMerchant(item.merchant);
   };
 
-  const handleSaveEdit = (id: string) => {
+  const handleSaveEditMerchant = (id: string) => {
     setParsedItems((prev) =>
       prev.map((item) =>
         item.id === id
@@ -218,6 +257,26 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       )
     );
     setEditingId(null);
+  };
+
+  // Edit amount
+  const handleStartEditAmount = (item: ParsedHistoryItem) => {
+    setEditingAmountId(item.id);
+    setEditingAmountVal(String(item.amount));
+  };
+
+  const handleSaveEditAmount = (id: string) => {
+    const parsed = parseFloat(editingAmountVal);
+    if (!isNaN(parsed) && parsed > 0) {
+      setParsedItems((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? { ...item, amount: parsed, isMicroUpi: item.type === 'expense' && parsed <= 100 }
+            : item
+        )
+      );
+    }
+    setEditingAmountId(null);
   };
 
   // Calculations
@@ -250,7 +309,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       categoryId: item.categoryId,
       merchant: item.merchant,
       note: item.dateText ? `${item.merchant} (${item.dateText})` : item.merchant,
-      timestamp: now - idx * 60000, // Stagger timestamps slightly so list preserves order
+      timestamp: now - idx * 60000,
       isMicroUpi: item.isMicroUpi,
     }));
 
@@ -308,7 +367,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                     {loadingMessage}
                   </Text>
                   <Text style={[styles.loadingSub, { color: colors.textMuted }]}>
-                    Detecting amounts, vendors & categories on-device
+                    Filtering out balances & identifying individual vendors
                   </Text>
                 </View>
               ) : parsedItems.length === 0 ? (
@@ -329,8 +388,8 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                       Batch-Import Daily Spends
                     </Text>
                     <Text style={[styles.heroSub, { color: colors.textSecondary }]}>
-                      Upload a screenshot of your payment app's transaction history. HisabKitab
-                      extracts every vendor and amount so you can log your whole day in 1 tap.
+                      Upload a screenshot of your GPay, PhonePe, or Paytm transaction history.
+                      HisabKitab detects vendors and amounts so you can log your whole day in 1 tap.
                     </Text>
                   </View>
 
@@ -478,7 +537,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                           Found {parsedItems.length} Transactions
                         </Text>
                         <Text style={[styles.foundSub, { color: colors.textMuted }]}>
-                          Tap any item to deselect or edit
+                          Tap name or amount to edit • 🗑️ to delete
                         </Text>
                       </View>
                     </View>
@@ -510,12 +569,71 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                     </View>
                   </View>
 
+                  {/* Collapsible Raw Text Inspector */}
+                  {rawOcrText ? (
+                    <View style={styles.rawDrawerWrap}>
+                      <TouchableOpacity
+                        style={[
+                          styles.rawDrawerHeader,
+                          { backgroundColor: colors.surfaceElevated },
+                        ]}
+                        onPress={() => setShowRawDrawer(!showRawDrawer)}
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons
+                          name={showRawDrawer ? 'eye-off-outline' : 'document-text-outline'}
+                          size={14}
+                          color={colors.accent}
+                        />
+                        <Text style={[styles.rawDrawerHeaderText, { color: colors.accent }]}>
+                          {showRawDrawer
+                            ? 'Hide Raw Scanned Text'
+                            : '🔍 View / Edit Raw Text Extracted from Screenshot'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      {showRawDrawer && (
+                        <View
+                          style={[
+                            styles.rawDrawerContent,
+                            {
+                              backgroundColor: colors.surfaceElevated,
+                              borderColor: colors.borderLight,
+                            },
+                          ]}
+                        >
+                          <TextInput
+                            style={[
+                              styles.rawTextInput,
+                              {
+                                backgroundColor: colors.surface,
+                                color: colors.textPrimary,
+                                borderColor: colors.borderLight,
+                              },
+                            ]}
+                            multiline
+                            numberOfLines={6}
+                            value={rawOcrText}
+                            onChangeText={setRawOcrText}
+                          />
+                          <TouchableOpacity
+                            style={[styles.reparseBtn, { backgroundColor: colors.accent }]}
+                            onPress={() => processExtractedText(rawOcrText)}
+                          >
+                            <Text style={styles.reparseBtnText}>Update & Re-scan Text</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  ) : null}
+
                   {/* Transactions Checklist */}
                   <View style={styles.checklistCol}>
                     {parsedItems.map((item) => {
                       const isIncome = item.type === 'income';
                       const cat = CATEGORIES[item.categoryId] || CATEGORIES.other;
-                      const isEditing = editingId === item.id;
+                      const isEditingMerchant = editingId === item.id;
+                      const isEditingAmount = editingAmountId === item.id;
 
                       return (
                         <View
@@ -531,7 +649,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                             },
                           ]}
                         >
-                          {/* Row 1: Checkbox + Category Icon + Merchant & Amount */}
+                          {/* Main Row: Checkbox + Category Icon + Merchant & Amount + Delete */}
                           <View style={styles.cardMainRow}>
                             {/* Checkbox */}
                             <TouchableOpacity
@@ -565,7 +683,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
 
                             {/* Title / Merchant */}
                             <View style={styles.cardCenter}>
-                              {isEditing ? (
+                              {isEditingMerchant ? (
                                 <View style={styles.editRow}>
                                   <TextInput
                                     style={[
@@ -579,10 +697,10 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                                     value={editingMerchant}
                                     onChangeText={setEditingMerchant}
                                     autoFocus
-                                    onBlur={() => handleSaveEdit(item.id)}
+                                    onBlur={() => handleSaveEditMerchant(item.id)}
                                   />
                                   <TouchableOpacity
-                                    onPress={() => handleSaveEdit(item.id)}
+                                    onPress={() => handleSaveEditMerchant(item.id)}
                                     style={[
                                       styles.editCheckBtn,
                                       { backgroundColor: colors.accent },
@@ -593,7 +711,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                                 </View>
                               ) : (
                                 <TouchableOpacity
-                                  onPress={() => handleStartEdit(item)}
+                                  onPress={() => handleStartEditMerchant(item)}
                                   style={styles.merchantTouchable}
                                   activeOpacity={0.7}
                                 >
@@ -608,7 +726,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                                   </Text>
                                   <Ionicons
                                     name="pencil-outline"
-                                    size={12}
+                                    size={11}
                                     color={colors.textMuted}
                                   />
                                 </TouchableOpacity>
@@ -631,20 +749,69 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                               </View>
                             </View>
 
-                            {/* Amount */}
+                            {/* Editable Amount */}
                             <View style={styles.amountWrap}>
-                              <Text
-                                style={[
-                                  styles.cardAmount,
-                                  {
-                                    color: isIncome ? colors.safe : colors.textPrimary,
-                                  },
-                                ]}
-                              >
-                                {isIncome ? '+' : '-'}
-                                {formatCurrency(item.amount, settings.currencySymbol)}
-                              </Text>
+                              {isEditingAmount ? (
+                                <View style={styles.editAmountRow}>
+                                  <TextInput
+                                    style={[
+                                      styles.editAmountInput,
+                                      {
+                                        backgroundColor: colors.surface,
+                                        borderColor: colors.accent,
+                                        color: colors.textPrimary,
+                                      },
+                                    ]}
+                                    keyboardType="numeric"
+                                    value={editingAmountVal}
+                                    onChangeText={setEditingAmountVal}
+                                    autoFocus
+                                    onBlur={() => handleSaveEditAmount(item.id)}
+                                  />
+                                  <TouchableOpacity
+                                    onPress={() => handleSaveEditAmount(item.id)}
+                                    style={[
+                                      styles.editCheckBtn,
+                                      { backgroundColor: colors.accent },
+                                    ]}
+                                  >
+                                    <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                                  </TouchableOpacity>
+                                </View>
+                              ) : (
+                                <TouchableOpacity
+                                  onPress={() => handleStartEditAmount(item)}
+                                  style={styles.amountTouchable}
+                                  activeOpacity={0.7}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.cardAmount,
+                                      {
+                                        color: isIncome ? colors.safe : colors.textPrimary,
+                                      },
+                                    ]}
+                                  >
+                                    {isIncome ? '+' : '-'}
+                                    {formatCurrency(item.amount, settings.currencySymbol)}
+                                  </Text>
+                                  <Ionicons
+                                    name="pencil-outline"
+                                    size={10}
+                                    color={colors.textMuted}
+                                  />
+                                </TouchableOpacity>
+                              )}
                             </View>
+
+                            {/* Delete Button */}
+                            <TouchableOpacity
+                              onPress={() => handleDeleteItem(item.id)}
+                              style={styles.deleteBtn}
+                              activeOpacity={0.7}
+                            >
+                              <Ionicons name="trash-outline" size={15} color={colors.textMuted} />
+                            </TouchableOpacity>
                           </View>
 
                           {/* Row 2: Category Quick Switcher Pills */}
@@ -698,6 +865,24 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                         </View>
                       );
                     })}
+
+                    {/* Add Missing Item Button */}
+                    <TouchableOpacity
+                      style={[
+                        styles.addMissedBtn,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.borderLight,
+                        },
+                      ]}
+                      onPress={handleAddNewItem}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="add-circle-outline" size={16} color={colors.accent} />
+                      <Text style={[styles.addMissedBtnText, { color: colors.accent }]}>
+                        + Add Missed Transaction
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
               )}
@@ -998,6 +1183,48 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
+  rawDrawerWrap: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  rawDrawerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  rawDrawerHeaderText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  rawDrawerContent: {
+    padding: 10,
+    gap: 8,
+    borderTopWidth: 1,
+  },
+  rawTextInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    fontSize: 11,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    maxHeight: 120,
+    textAlignVertical: 'top',
+  },
+  reparseBtn: {
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reparseBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   checklistCol: {
     gap: 10,
   },
@@ -1028,7 +1255,7 @@ const styles = StyleSheet.create({
   merchantTouchable: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   cardMerchant: {
     fontSize: 13,
@@ -1046,6 +1273,20 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     fontSize: 12,
     flex: 1,
+  },
+  editAmountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  editAmountInput: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    fontSize: 13,
+    width: 65,
+    textAlign: 'right',
   },
   editCheckBtn: {
     width: 24,
@@ -1069,9 +1310,18 @@ const styles = StyleSheet.create({
   amountWrap: {
     alignItems: 'flex-end',
   },
+  amountTouchable: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   cardAmount: {
     fontSize: 15,
     fontWeight: '800',
+  },
+  deleteBtn: {
+    padding: 4,
+    marginLeft: 2,
   },
   catPillsRow: {
     flexDirection: 'row',
@@ -1092,6 +1342,21 @@ const styles = StyleSheet.create({
   },
   catPillText: {
     fontSize: 10,
+  },
+  addMissedBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    marginTop: 4,
+  },
+  addMissedBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   bottomBar: {
     flexDirection: 'row',
