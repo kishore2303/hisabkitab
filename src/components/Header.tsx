@@ -60,15 +60,15 @@ export const Header: React.FC<HeaderProps> = ({
           <Ionicons name="clipboard-outline" size={17} color={colors.accent} />
         </TouchableOpacity>
 
-        {/* Scan History Screenshot */}
+        {/* Smart Import: Statements & Receipts */}
         {onOpenScreenshotScan && (
           <TouchableOpacity
             style={[styles.iconBtn, { backgroundColor: colors.surfaceElevated }]}
             onPress={onOpenScreenshotScan}
-            accessibilityLabel="Scan History Screenshot"
+            accessibilityLabel="Import Statements & Receipts"
             activeOpacity={0.7}
           >
-            <Ionicons name="images-outline" size={17} color={colors.accent} />
+            <Ionicons name="document-text-outline" size={17} color={colors.accent} />
           </TouchableOpacity>
         )}
 

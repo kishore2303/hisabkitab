@@ -1,0 +1,368 @@
+import { CategoryId, TransactionType } from '../types/expense';
+import { ParsedHistoryItem, inferCategoryFromMerchant } from './historyParser';
+
+export interface CategoryStat {
+  categoryId: CategoryId;
+  total: number;
+  count: number;
+  percentage: number;
+}
+
+export interface StatementAnalysis {
+  bankName: string;
+  accountNumber?: string;
+  statementPeriod?: string;
+  totalDebits: number;
+  totalCredits: number;
+  netCashflow: number;
+  debitCount: number;
+  creditCount: number;
+  microUpiCount: number;
+  largestExpense?: { merchant: string; amount: number; categoryId: CategoryId };
+  categoryBreakdown: CategoryStat[];
+  transactions: ParsedHistoryItem[];
+}
+
+const MONTHS =
+  'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|january|february|march|april|may|june|july|august|september|october|november|december';
+
+const DATE_PREFIX_REGEX = new RegExp(
+  `^(\\d{1,2}[\\/\\-\\.]\\d{1,2}[\\/\\-\\.]\\d{2,4}|\\d{1,2}\\s+(?:${MONTHS})\\w*\\s+\\d{2,4})`,
+  'i'
+);
+
+/**
+ * Cleans ugly Indian bank narration strings into friendly payee/merchant names.
+ * e.g. "UPI-SWIGGY-swiggy@icici-432187654321-Food" -> "Swiggy"
+ * e.g. "TRANSFER TO UPI/DR/532187654321/RAMESH TEA/PYTM" -> "Ramesh Tea"
+ * e.g. "ACH-BESCOM ELECTRICITY BILL-NOV2026" -> "Bescom Electricity Bill"
+ */
+export function cleanBankNarration(raw: string): string {
+  let cleaned = raw
+    // Remove dates inside narration
+    .replace(/\b\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}\b/g, '')
+    .replace(
+      new RegExp(`\\b\\d{1,2}\\s+(?:${MONTHS})\\w*\\s+\\d{2,4}\\b`, 'gi'),
+      ''
+    )
+    // Remove reference / check / ACH codes
+    .replace(/\b(?:ach|pos|ref|chq|txn|val)\s*[:\-]?\s*[0-9a-z]{6,20}\b/gi, '')
+    .replace(/\b[0-9]{8,20}\b/g, '')
+    // Remove Transfer to/from
+    .replace(/^TRANSFER\s+(?:TO|FROM)\s+/i, '')
+    // Remove UPI prefixes and VPAs
+    .replace(/^UPI\/(?:DR|CR)\/\d+\//i, '')
+    .replace(/^UPI-([A-Z0-9_\s]+)-/i, '$1 ')
+    .replace(/@[\w\.-]+/g, '')
+    .replace(/^POS\s+[0-9X]+\s+/i, '')
+    .replace(/^ACH-/i, '')
+    // Clean symbols
+    .replace(/[\-\–\_]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Strip duplicate adjacent words (e.g. "Swiggy Swiggy" -> "Swiggy")
+  cleaned = cleaned.replace(/\b(\w+)\s+\1\b/gi, '$1');
+
+  // If ends with redundant food/store/bike tags from UPI narration, clean them up
+  cleaned = cleaned.replace(/\s+(?:food|dinner|lunch|chai|bike|groceries|store)$/i, '');
+
+  if (cleaned.length > 2) {
+    return cleaned
+      .split(' ')
+      .filter((w) => w.length > 0)
+      .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return 'Bank Transaction';
+}
+
+/**
+ * Identifies bank name from header text
+ */
+function detectBankName(text: string): string {
+  const l = text.toLowerCase();
+  if (l.includes('hdfc')) return 'HDFC Bank';
+  if (l.includes('state bank of india') || l.includes('sbi')) return 'State Bank of India';
+  if (l.includes('icici')) return 'ICICI Bank';
+  if (l.includes('axis')) return 'Axis Bank';
+  if (l.includes('kotak')) return 'Kotak Mahindra Bank';
+  if (l.includes('paytm')) return 'Paytm Payments Bank';
+  if (l.includes('credit card') || l.includes('sbi card') || l.includes('onecard')) {
+    return 'Credit Card Statement';
+  }
+  if (l.includes('phonepe')) return 'PhonePe Summary';
+  if (l.includes('google pay') || l.includes('gpay')) return 'Google Pay Statement';
+  return 'Bank Statement';
+}
+
+/**
+ * Extracts statement period (e.g. "01/11/2026 to 15/11/2026")
+ */
+function detectStatementPeriod(text: string): string | undefined {
+  const match = text.match(
+    /\b(?:period|statement period|duration)\s*[:\-]?\s*([0-9a-zA-Z\/\-\s]+(?:to|-)[0-9a-zA-Z\/\-\s]+)/i
+  );
+  if (match) {
+    return match[1].trim();
+  }
+  return undefined;
+}
+
+/**
+ * Parses individual bank statement row
+ */
+function parseStatementRow(
+  line: string,
+  index: number
+): ParsedHistoryItem | null {
+  const trimmed = line.trim();
+  const dateMatch = trimmed.match(DATE_PREFIX_REGEX);
+  if (!dateMatch) return null;
+
+  const dateStr = dateMatch[1];
+  let rest = trimmed.slice(dateMatch[0].length).trim();
+
+  // If there is a second date (value date) right after, strip it
+  const secondDateMatch = rest.match(DATE_PREFIX_REGEX);
+  if (secondDateMatch) {
+    rest = rest.slice(secondDateMatch[0].length).trim();
+  }
+
+  // Find all monetary amount numbers in the line
+  const numRegex = /\b([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2}))\b/g;
+  const numbers: { val: number; index: number }[] = [];
+  let nm: RegExpExecArray | null;
+  while ((nm = numRegex.exec(rest)) !== null) {
+    numbers.push({
+      val: parseFloat(nm[1].replace(/,/g, '')),
+      index: nm.index,
+    });
+  }
+
+  if (numbers.length === 0) return null;
+
+  // In bank statements with >= 2 numbers at the end (txn amount & closing balance)
+  let txnAmount = 0;
+  let firstAmountIdx = -1;
+
+  if (numbers.length >= 2) {
+    txnAmount = numbers[numbers.length - 2].val;
+    firstAmountIdx = numbers[numbers.length - 2].index;
+  } else {
+    txnAmount = numbers[0].val;
+    firstAmountIdx = numbers[0].index;
+  }
+
+  if (txnAmount <= 0) return null;
+
+  // Narration is everything before the amounts
+  let rawNarration = rest.slice(0, firstAmountIdx).trim();
+
+  // Strip trailing ref / chq numbers from narration if present
+  rawNarration = rawNarration
+    .replace(/\b(?:chq|ref|val|txn)?\s*[:\-]?\s*[0-9A-Z]{8,20}\s*$/i, '')
+    .trim();
+
+  const merchant = cleanBankNarration(rawNarration);
+
+  // Determine transaction type
+  const lowerLine = line.toLowerCase();
+  let type: TransactionType = 'expense';
+  if (
+    lowerLine.includes('salary') ||
+    lowerLine.includes('refund') ||
+    lowerLine.includes('cashback') ||
+    lowerLine.includes('interest') ||
+    lowerLine.includes('dividend') ||
+    lowerLine.includes('credit interest') ||
+    /\bcr\b/.test(lowerLine) ||
+    lowerLine.includes('received from')
+  ) {
+    if (
+      !/\bdr\b/.test(lowerLine) &&
+      !lowerLine.includes('debited') &&
+      !lowerLine.includes('credit card payment')
+    ) {
+      type = 'income';
+    }
+  }
+
+  const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(merchant);
+
+  return {
+    id: `stmt-item-${Date.now()}-${index}-${Math.random().toString(36).substr(2, 4)}`,
+    merchant,
+    amount: txnAmount,
+    type,
+    categoryId: catId,
+    dateText: dateStr,
+    isMicroUpi: type === 'expense' && txnAmount <= 100,
+    selected: true,
+  };
+}
+
+/**
+ * Parses raw text from a bank or credit card statement and generates
+ * both an itemized transaction list and an executive financial analysis.
+ */
+export function parseBankStatement(rawText: string): StatementAnalysis {
+  if (!rawText || !rawText.trim()) {
+    return {
+      bankName: 'Bank Statement',
+      totalDebits: 0,
+      totalCredits: 0,
+      netCashflow: 0,
+      debitCount: 0,
+      creditCount: 0,
+      microUpiCount: 0,
+      categoryBreakdown: [],
+      transactions: [],
+    };
+  }
+
+  const bankName = detectBankName(rawText);
+  const statementPeriod = detectStatementPeriod(rawText);
+
+  const lines = rawText.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  const transactions: ParsedHistoryItem[] = [];
+
+  lines.forEach((line, idx) => {
+    const item = parseStatementRow(line, idx);
+    if (item) {
+      transactions.push(item);
+    }
+  });
+
+  // Calculate executive analysis
+  let totalDebits = 0;
+  let totalCredits = 0;
+  let debitCount = 0;
+  let creditCount = 0;
+  let microUpiCount = 0;
+  let largestExpense: { merchant: string; amount: number; categoryId: CategoryId } | undefined;
+
+  const categoryTotals: Record<CategoryId, { total: number; count: number }> = {
+    food: { total: 0, count: 0 },
+    groceries: { total: 0, count: 0 },
+    commute: { total: 0, count: 0 },
+    shopping: { total: 0, count: 0 },
+    bills: { total: 0, count: 0 },
+    medical: { total: 0, count: 0 },
+    fun: { total: 0, count: 0 },
+    income: { total: 0, count: 0 },
+    other: { total: 0, count: 0 },
+  };
+
+  transactions.forEach((t) => {
+    if (t.type === 'expense') {
+      totalDebits += t.amount;
+      debitCount++;
+      if (t.isMicroUpi) microUpiCount++;
+
+      if (!largestExpense || t.amount > largestExpense.amount) {
+        largestExpense = {
+          merchant: t.merchant,
+          amount: t.amount,
+          categoryId: t.categoryId,
+        };
+      }
+
+      categoryTotals[t.categoryId].total += t.amount;
+      categoryTotals[t.categoryId].count++;
+    } else {
+      totalCredits += t.amount;
+      creditCount++;
+      categoryTotals['income'].total += t.amount;
+      categoryTotals['income'].count++;
+    }
+  });
+
+  const netCashflow = totalCredits - totalDebits;
+
+  // Build sorted category breakdown
+  const categoryBreakdown: CategoryStat[] = (
+    Object.keys(categoryTotals) as CategoryId[]
+  )
+    .filter((cat) => cat !== 'income' && categoryTotals[cat].total > 0)
+    .map((cat) => ({
+      categoryId: cat,
+      total: categoryTotals[cat].total,
+      count: categoryTotals[cat].count,
+      percentage:
+        totalDebits > 0 ? Math.round((categoryTotals[cat].total / totalDebits) * 100) : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  return {
+    bankName,
+    statementPeriod,
+    totalDebits,
+    totalCredits,
+    netCashflow,
+    debitCount,
+    creditCount,
+    microUpiCount,
+    largestExpense,
+    categoryBreakdown,
+    transactions,
+  };
+}
+
+/**
+ * Pre-canned realistic test statements for immediate 1-tap testing
+ */
+export const SAMPLE_STATEMENTS = [
+  {
+    id: 'hdfc-monthly',
+    bank: 'HDFC Bank',
+    title: 'HDFC Bank Monthly Statement',
+    subtitle: '10 txns • Swiggy, Blinkit, Salary & Bills',
+    text: `HDFC BANK STATEMENT OF ACCOUNT
+Account No: 50100234567890
+Statement Period: 01/11/2026 to 15/11/2026
+
+Date       Narration                                       Chq/Ref No    Value Dt   Withdrawal (Dr)   Deposit (Cr)   Balance
+01/11/26   UPI-SWIGGY-swiggy@icici-432187654321-Food       432187654321  01/11/26            450.00                  45,210.50
+02/11/26   UPI-BLINKIT-blinkit@hdfcbank-987654321098-Store 987654321098  02/11/26            890.00                  44,320.50
+03/11/26   SALARY CREDIT - TECHCORP INDIA PVT LTD          ACH11223344   03/11/26                            85,000.00 1,29,320.50
+05/11/26   UPI-ZOMATO-zomato@axisbank-456789012345-Dinner  456789012345  05/11/26            620.00                 1,28,700.50
+07/11/26   ACH-BESCOM ELECTRICITY BILL-NOV2026             ACH88776655   07/11/26          1,450.00                 1,27,250.50
+08/11/26   POS 412345XXXXXX1234 RELIANCE SMART BAZAAR     POS99887711   08/11/26          2,340.00                 1,24,910.50
+10/11/26   UPI-RAPIDO-rapido@icici-112233445566-Bike       112233445566  10/11/26             65.00                 1,24,845.50
+12/11/26   UPI-TEA STALL-ramesh@paytm-334455667788-Chai   334455667788  12/11/26             20.00                 1,24,825.50
+14/11/26   UPI-APOLLO PHARMACY-apollo@hdfc-990011223344   990011223344  14/11/26            380.00                 1,24,445.50
+15/11/26   REFUND SWIGGY LTD CANCELLED ORDER               REF44556677   15/11/26                               180.00 1,24,625.50`,
+  },
+  {
+    id: 'sbi-savings',
+    bank: 'State Bank of India',
+    title: 'SBI Savings Account Statement',
+    subtitle: '5 txns • Daily UPI, Fuel & Groceries',
+    text: `STATE BANK OF INDIA
+Account Name: KISHORE KUMAR
+Statement Period: 01 Nov 2026 to 10 Nov 2026
+Txn Date    Value Date   Description                                  Ref No       Debit        Credit       Balance
+01 Nov 2026 01 Nov 2026  TRANSFER TO UPI/DR/532187654321/RAMESH TEA   532187654321        25.00              18,475.00
+03 Nov 2026 03 Nov 2026  TRANSFER TO UPI/DR/532187654322/AUTO RIDE    532187654322        85.00              18,390.00
+05 Nov 2026 05 Nov 2026  TRANSFER TO UPI/DR/532187654323/DMART READY  532187654323     1,850.00              16,540.00
+08 Nov 2026 08 Nov 2026  CREDIT INTEREST CAPITALIZED                  SB12345678                      145.00 16,685.00
+10 Nov 2026 10 Nov 2026  TRANSFER TO UPI/DR/532187654324/INDIAN OIL   532187654324       500.00              16,185.00`,
+  },
+  {
+    id: 'credit-card',
+    bank: 'Credit Card Statement',
+    title: 'Credit Card Monthly Bill',
+    subtitle: '5 txns • Netflix, Amazon, Swiggy & Payment',
+    text: `CREDIT CARD STATEMENT OF TRANSACTIONS
+Card Number: XXXX-XXXX-XXXX-4589
+Statement Date: 15/11/2026
+
+Date        Transaction Details                          Amount    Dr/Cr
+04/11/2026  NETFLIX ENTERTAINMENT MUMBAI                 649.00    Dr
+07/11/2026  AMAZON PAY INDIA ONLINE RETAIL              1,899.00   Dr
+09/11/2026  FLIPKART INTERNET BANGALORE                 2,450.00   Dr
+12/11/2026  PAYMENT RECEIVED VIA CRED - THANK YOU      15,000.00   Cr
+14/11/2026  APOLLO PHARMACY HYDERABAD                     320.00   Dr`,
+  },
+];

@@ -66,9 +66,9 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
         <View style={styles.actionsRow}>
           {onOpenScreenshotScan && (
             <TouchableOpacity onPress={onOpenScreenshotScan} style={styles.editAction} activeOpacity={0.7}>
-              <Ionicons name="images-outline" size={13} color={colors.accent} />
+              <Ionicons name="document-text-outline" size={13} color={colors.accent} />
               <Text style={[styles.actionText, { color: colors.accent, fontWeight: '700' }]}>
-                Scan
+                Import
               </Text>
             </TouchableOpacity>
           )}

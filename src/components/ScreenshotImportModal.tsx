@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
 import { CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
@@ -26,6 +27,12 @@ import {
   parseUpiHistoryText,
   SAMPLE_HISTORY_SCREENSHOTS,
 } from '../utils/historyParser';
+import { extractTextFromPdf } from '../utils/pdfExtractor';
+import {
+  parseBankStatement,
+  StatementAnalysis,
+  SAMPLE_STATEMENTS,
+} from '../utils/statementParser';
 
 interface ScreenshotImportModalProps {
   visible: boolean;
@@ -34,6 +41,9 @@ interface ScreenshotImportModalProps {
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
+
+type ImportTab = 'pdf' | 'screenshot';
+type FilterType = 'all' | 'expense' | 'income' | 'micro';
 
 export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   visible,
@@ -44,12 +54,17 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
 }) => {
   const colors = THEME[theme];
 
+  const [activeTab, setActiveTab] = useState<ImportTab>('pdf');
   const [imageUri, setImageUri] = useState<string | null>(null);
+  const [documentName, setDocumentName] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadingMessage, setLoadingMessage] = useState('Analyzing image...');
+  const [loadingMessage, setLoadingMessage] = useState('Analyzing document...');
   const [parsedItems, setParsedItems] = useState<ParsedHistoryItem[]>([]);
+  const [statementAnalysis, setStatementAnalysis] = useState<StatementAnalysis | null>(null);
   const [rawOcrText, setRawOcrText] = useState('');
   const [showRawDrawer, setShowRawDrawer] = useState(false);
+  const [isAnalysisExpanded, setIsAnalysisExpanded] = useState(true);
+  const [activeFilter, setActiveFilter] = useState<FilterType>('all');
 
   // In-place editing state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -64,14 +79,17 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   // Reset state when closing or starting fresh
   const handleReset = () => {
     setImageUri(null);
+    setDocumentName(null);
     setLoading(false);
     setParsedItems([]);
+    setStatementAnalysis(null);
     setRawOcrText('');
     setShowRawDrawer(false);
     setEditingId(null);
     setEditingAmountId(null);
     setShowManualInput(false);
     setManualText('');
+    setActiveFilter('all');
   };
 
   const handleModalClose = () => {
@@ -79,18 +97,100 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     onClose();
   };
 
-  // Process raw text through our UPI history parser
-  const processExtractedText = (text: string) => {
+  // Process raw text through UPI history parser (Screenshots)
+  const processScreenshotText = (text: string) => {
     setRawOcrText(text);
     const items = parseUpiHistoryText(text);
     setParsedItems(items);
+    setStatementAnalysis(null);
 
     if (items.length === 0) {
       setShowRawDrawer(true);
       Alert.alert(
         'No Transactions Detected',
-        'Could not automatically detect spends in this image. Review the extracted text displayed below to see what was recognized, edit if needed, or tap "+ Add Spend Manually".'
+        'Could not automatically detect spends in this screenshot. Review the raw text displayed below, edit if needed, or tap "+ Add Spend Manually".'
       );
+    }
+  };
+
+  // Process raw text through Bank Statement parser (PDFs)
+  const processStatementText = (text: string, title?: string) => {
+    setRawOcrText(text);
+    const analysis = parseBankStatement(text);
+    setStatementAnalysis(analysis);
+
+    if (analysis.transactions.length > 0) {
+      // By default, select expenses and deselect income (salary/refunds) so user logs expenses
+      const items = analysis.transactions.map((t) => ({
+        ...t,
+        selected: t.type === 'expense',
+      }));
+      setParsedItems(items);
+    } else {
+      // Fallback to UPI history parser
+      const fallbackItems = parseUpiHistoryText(text);
+      setParsedItems(fallbackItems);
+      if (fallbackItems.length === 0) {
+        setShowRawDrawer(true);
+        Alert.alert(
+          'No Statement Transactions Found',
+          'Could not find tabular transactions in this statement. You can review the raw text below or try our sample statements.'
+        );
+      }
+    }
+  };
+
+  // Pick PDF / Document
+  const handlePickDocument = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'text/csv', 'text/plain'],
+        copyToCacheDirectory: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setDocumentName(asset.name);
+        setLoading(true);
+        setLoadingMessage(`Reading ${asset.name} & analyzing cash flow...`);
+
+        try {
+          let rawText = '';
+          if (
+            asset.name.toLowerCase().endsWith('.csv') ||
+            asset.name.toLowerCase().endsWith('.txt') ||
+            asset.mimeType?.includes('text')
+          ) {
+            const res = await fetch(asset.uri);
+            rawText = await res.text();
+          } else {
+            rawText = await extractTextFromPdf(asset.uri);
+          }
+
+          setLoading(false);
+
+          if (!rawText || rawText.trim().length === 0) {
+            Alert.alert(
+              'Empty Statement',
+              'No readable text could be found. If this PDF is password-protected, please remove the password or paste the text directly.'
+            );
+            return;
+          }
+
+          processStatementText(rawText, asset.name);
+        } catch (extractErr: any) {
+          setLoading(false);
+          Alert.alert(
+            'Statement Notice',
+            extractErr?.message ||
+              'Could not extract text from this PDF. Try pasting the text directly or test with our sample statements below!'
+          );
+        }
+      }
+    } catch (err: any) {
+      setLoading(false);
+      console.warn('Document picker error', err);
+      Alert.alert('Notice', err?.message || 'Could not pick document');
     }
   };
 
@@ -118,6 +218,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
         setImageUri(asset.uri);
+        setDocumentName(null);
         await runOcrOnImage(asset.uri, asset.base64);
       }
     } catch (err: any) {
@@ -149,6 +250,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
         setImageUri(asset.uri);
+        setDocumentName(null);
         await runOcrOnImage(asset.uri, asset.base64);
       }
     } catch (err: any) {
@@ -174,7 +276,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
         return;
       }
 
-      processExtractedText(extractedText);
+      processScreenshotText(extractedText);
     } catch (error: any) {
       setLoading(false);
       Alert.alert(
@@ -185,10 +287,18 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     }
   };
 
-  // Load sample test data
-  const handleSelectSample = (sampleText: string) => {
+  // Select sample screenshot
+  const handleSelectSampleScreenshot = (sampleText: string) => {
     setImageUri(null);
-    processExtractedText(sampleText);
+    setDocumentName(null);
+    processScreenshotText(sampleText);
+  };
+
+  // Select sample bank statement
+  const handleSelectSampleStatement = (sampleText: string, title: string) => {
+    setImageUri(null);
+    setDocumentName(title);
+    processStatementText(sampleText, title);
   };
 
   // Toggle item selection
@@ -280,14 +390,20 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setEditingAmountId(null);
   };
 
-  // Calculations
+  // Filter items for display
+  const displayedItems = parsedItems.filter((i) => {
+    if (activeFilter === 'expense') return i.type === 'expense';
+    if (activeFilter === 'income') return i.type === 'income';
+    if (activeFilter === 'micro') return i.type === 'expense' && i.isMicroUpi;
+    return true;
+  });
+
+  // Calculations for selected items
   const selectedItems = parsedItems.filter((i) => i.selected);
   const totalSelectedExpense = selectedItems
     .filter((i) => i.type === 'expense')
     .reduce((sum, i) => sum + i.amount, 0);
-  const totalSelectedIncome = selectedItems
-    .filter((i) => i.type === 'income')
-    .reduce((sum, i) => sum + i.amount, 0);
+  const selectedExpenseCount = selectedItems.filter((i) => i.type === 'expense').length;
 
   // Batch confirm
   const handleConfirmBatch = () => {
@@ -332,14 +448,14 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
             <View style={[styles.headerRow, { borderBottomColor: colors.borderLight }]}>
               <View style={styles.headerTitleWrap}>
                 <View style={[styles.headerIconBox, { backgroundColor: colors.accentLight }]}>
-                  <Ionicons name="images" size={18} color={colors.accent} />
+                  <Ionicons name="document-text-outline" size={18} color={colors.accent} />
                 </View>
                 <View>
                   <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-                    Scan Transaction History
+                    Smart Import & Analysis
                   </Text>
                   <Text style={[styles.headerSub, { color: colors.textMuted }]}>
-                    GPay • PhonePe • Paytm • Banking
+                    PDF Statements • UPI Screenshots
                   </Text>
                 </View>
               </View>
@@ -353,6 +469,85 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
               </TouchableOpacity>
             </View>
 
+            {/* Segmented Top Tab (Only when no items loaded yet) */}
+            {parsedItems.length === 0 && (
+              <View
+                style={[
+                  styles.tabSegmentContainer,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.borderLight,
+                  },
+                ]}
+              >
+                <TouchableOpacity
+                  style={[
+                    styles.tabSegmentBtn,
+                    activeTab === 'pdf' && [
+                      styles.tabSegmentBtnActive,
+                      { backgroundColor: colors.accent },
+                    ],
+                  ]}
+                  onPress={() => {
+                    setActiveTab('pdf');
+                    if (settings.enableHaptics) {
+                      try {
+                        Haptics.selectionAsync();
+                      } catch {}
+                    }
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name="document-text-outline"
+                    size={15}
+                    color={activeTab === 'pdf' ? '#FFFFFF' : colors.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.tabSegmentText,
+                      { color: activeTab === 'pdf' ? '#FFFFFF' : colors.textSecondary },
+                    ]}
+                  >
+                    PDF Statement
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.tabSegmentBtn,
+                    activeTab === 'screenshot' && [
+                      styles.tabSegmentBtnActive,
+                      { backgroundColor: colors.accent },
+                    ],
+                  ]}
+                  onPress={() => {
+                    setActiveTab('screenshot');
+                    if (settings.enableHaptics) {
+                      try {
+                        Haptics.selectionAsync();
+                      } catch {}
+                    }
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name="images-outline"
+                    size={15}
+                    color={activeTab === 'screenshot' ? '#FFFFFF' : colors.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.tabSegmentText,
+                      { color: activeTab === 'screenshot' ? '#FFFFFF' : colors.textSecondary },
+                    ]}
+                  >
+                    UPI Screenshot
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
             {/* Content Area */}
             <ScrollView
               style={styles.scrollArea}
@@ -361,223 +556,599 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
               showsVerticalScrollIndicator={false}
             >
               {loading ? (
-                /* Scanning Spinner State */
+                /* Loading Spinner State */
                 <View style={styles.loadingContainer}>
                   <ActivityIndicator size="large" color={colors.accent} />
                   <Text style={[styles.loadingTitle, { color: colors.textPrimary }]}>
                     {loadingMessage}
                   </Text>
                   <Text style={[styles.loadingSub, { color: colors.textMuted }]}>
-                    Filtering out balances & identifying individual vendors
+                    Categorizing spends & computing cash flow metrics
                   </Text>
                 </View>
               ) : parsedItems.length === 0 ? (
-                /* Empty / Pick Screen */
-                <View style={styles.pickerSection}>
-                  {/* Hero Prompt Card */}
-                  <View
-                    style={[
-                      styles.heroBanner,
-                      {
-                        backgroundColor: colors.surfaceElevated,
-                        borderColor: colors.borderLight,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="scan-outline" size={32} color={colors.accent} />
-                    <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
-                      Batch-Import Daily Spends
-                    </Text>
-                    <Text style={[styles.heroSub, { color: colors.textSecondary }]}>
-                      Upload a screenshot of your GPay, PhonePe, or Paytm transaction history.
-                      HisabKitab detects vendors and amounts so you can log your whole day in 1 tap.
-                    </Text>
-                  </View>
-
-                  {/* Pick Buttons */}
-                  <View style={styles.buttonsRow}>
-                    <TouchableOpacity
-                      style={[styles.actionBtn, { backgroundColor: colors.accent }]}
-                      onPress={handlePickImage}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="image-outline" size={20} color="#FFFFFF" />
-                      <Text style={styles.actionBtnText}>Pick Screenshot</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
+                /* Empty / Picker Screen */
+                activeTab === 'pdf' ? (
+                  /* PDF STATEMENT TAB */
+                  <View style={styles.pickerSection}>
+                    <View
                       style={[
-                        styles.actionBtnSecondary,
+                        styles.heroBanner,
                         {
                           backgroundColor: colors.surfaceElevated,
                           borderColor: colors.borderLight,
                         },
                       ]}
-                      onPress={handleTakePhoto}
-                      activeOpacity={0.8}
                     >
-                      <Ionicons name="camera-outline" size={20} color={colors.accent} />
-                      <Text style={[styles.actionBtnSecondaryText, { color: colors.accent }]}>
-                        Camera
+                      <View
+                        style={[styles.heroIconCircle, { backgroundColor: colors.accentLight }]}
+                      >
+                        <Ionicons name="document-text" size={28} color={colors.accent} />
+                      </View>
+                      <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
+                        Import & Analyse Statement
                       </Text>
-                    </TouchableOpacity>
-                  </View>
+                      <Text style={[styles.heroSub, { color: colors.textSecondary }]}>
+                        Upload a PDF from HDFC, SBI, ICICI, Axis, or your Credit Card.
+                        HisabKitab breaks down your cash flow and extracts all spends for 1-tap tracking.
+                      </Text>
+                    </View>
 
-                  {/* Raw Text Inspector when OCR read text but no amounts were detected */}
-                  {rawOcrText ? (
-                    <View
-                      style={[
-                        styles.rawInspectCard,
-                        {
-                          backgroundColor: colors.surfaceElevated,
-                          borderColor: colors.accent,
-                        },
-                      ]}
-                    >
-                      <View style={styles.rawInspectHeader}>
-                        <Ionicons name="document-text-outline" size={16} color={colors.accent} />
-                        <Text style={[styles.rawInspectTitle, { color: colors.textPrimary }]}>
-                          Raw Text Extracted from Screenshot
+                    {/* PDF Actions */}
+                    <View style={styles.buttonsRow}>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: colors.accent }]}
+                        onPress={handlePickDocument}
+                        activeOpacity={0.8}
+                      >
+                        <Ionicons name="cloud-upload-outline" size={19} color="#FFFFFF" />
+                        <Text style={styles.actionBtnText}>Upload Statement PDF</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Sample Bank Statements */}
+                    <View style={styles.samplesSection}>
+                      <View style={styles.sampleTitleRow}>
+                        <Ionicons name="sparkles" size={14} color={colors.accent} />
+                        <Text style={[styles.samplesHeader, { color: colors.textSecondary }]}>
+                          OR TEST WITH REALISTIC SAMPLE STATEMENTS
                         </Text>
                       </View>
-                      <Text style={[styles.rawInspectSub, { color: colors.textMuted }]}>
-                        Review what was read from your image below, fix any typo, or add a spend:
-                      </Text>
-                      <TextInput
-                        style={[
-                          styles.rawTextInput,
-                          {
-                            backgroundColor: colors.surface,
-                            color: colors.textPrimary,
-                            borderColor: colors.borderLight,
-                          },
-                        ]}
-                        multiline
-                        numberOfLines={5}
-                        value={rawOcrText}
-                        onChangeText={setRawOcrText}
-                      />
-                      <View style={styles.rawActionRow}>
-                        <TouchableOpacity
-                          style={[styles.reparseBtn, { backgroundColor: colors.accent, flex: 1 }]}
-                          onPress={() => processExtractedText(rawOcrText)}
-                        >
-                          <Text style={styles.reparseBtnText}>Re-scan Text</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[
-                            styles.manualAddBtn,
-                            {
-                              backgroundColor: colors.surface,
-                              borderColor: colors.borderLight,
-                            },
-                          ]}
-                          onPress={handleAddNewItem}
-                        >
-                          <Text style={[styles.manualAddBtnText, { color: colors.accent }]}>
-                            + Add Manually
-                          </Text>
-                        </TouchableOpacity>
+
+                      <View style={styles.samplePillsCol}>
+                        {SAMPLE_STATEMENTS.map((sample) => (
+                          <TouchableOpacity
+                            key={sample.id}
+                            style={[
+                              styles.sampleCard,
+                              {
+                                backgroundColor: colors.surfaceElevated,
+                                borderColor: colors.borderLight,
+                              },
+                            ]}
+                            onPress={() =>
+                              handleSelectSampleStatement(sample.text, sample.title)
+                            }
+                            activeOpacity={0.7}
+                          >
+                            <View style={styles.sampleCardLeft}>
+                              <Ionicons
+                                name="business-outline"
+                                size={18}
+                                color={colors.accent}
+                              />
+                              <View>
+                                <Text
+                                  style={[
+                                    styles.sampleCardTitle,
+                                    { color: colors.textPrimary },
+                                  ]}
+                                >
+                                  {sample.title}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.sampleCardSub,
+                                    { color: colors.textMuted },
+                                  ]}
+                                >
+                                  {sample.subtitle}
+                                </Text>
+                              </View>
+                            </View>
+                            <Ionicons
+                              name="chevron-forward"
+                              size={16}
+                              color={colors.textMuted}
+                            />
+                          </TouchableOpacity>
+                        ))}
                       </View>
                     </View>
-                  ) : null}
 
-                  {/* Sample Test Scenarios */}
-                  <View style={styles.samplesSection}>
-                    <View style={styles.sampleTitleRow}>
-                      <Ionicons name="sparkles" size={14} color={colors.accent} />
-                      <Text style={[styles.samplesHeader, { color: colors.textSecondary }]}>
-                        OR TEST WITH SAMPLE SCREENSHOT DATA
+                    {/* Paste Statement Text Toggle */}
+                    <TouchableOpacity
+                      style={styles.manualToggle}
+                      onPress={() => setShowManualInput(!showManualInput)}
+                    >
+                      <Ionicons
+                        name={showManualInput ? 'chevron-up' : 'clipboard-outline'}
+                        size={14}
+                        color={colors.textMuted}
+                      />
+                      <Text style={[styles.manualToggleText, { color: colors.textMuted }]}>
+                        {showManualInput ? 'Hide text paste' : 'Paste statement text directly'}
                       </Text>
-                    </View>
+                    </TouchableOpacity>
 
-                    <View style={styles.samplePillsCol}>
-                      {SAMPLE_HISTORY_SCREENSHOTS.map((sample) => (
-                        <TouchableOpacity
-                          key={sample.id}
+                    {showManualInput && (
+                      <View style={styles.manualBox}>
+                        <TextInput
                           style={[
-                            styles.sampleCard,
+                            styles.manualTextInput,
                             {
                               backgroundColor: colors.surfaceElevated,
                               borderColor: colors.borderLight,
+                              color: colors.textPrimary,
                             },
                           ]}
-                          onPress={() => handleSelectSample(sample.text)}
-                          activeOpacity={0.7}
+                          multiline
+                          numberOfLines={5}
+                          placeholder="Paste tabular transaction rows or statement copy here..."
+                          placeholderTextColor={colors.textMuted}
+                          value={manualText}
+                          onChangeText={setManualText}
+                        />
+                        <TouchableOpacity
+                          style={[styles.parseManualBtn, { backgroundColor: colors.accent }]}
+                          onPress={() => {
+                            if (manualText.trim()) {
+                              processStatementText(manualText, 'Pasted Statement');
+                            }
+                          }}
                         >
-                          <View style={styles.sampleCardLeft}>
-                            <Ionicons name="receipt-outline" size={18} color={colors.accent} />
-                            <View>
-                              <Text
-                                style={[styles.sampleCardTitle, { color: colors.textPrimary }]}
-                              >
-                                {sample.title}
-                              </Text>
-                              <Text
-                                style={[styles.sampleCardSub, { color: colors.textMuted }]}
-                              >
-                                {sample.description}
-                              </Text>
-                            </View>
-                          </View>
-                          <Ionicons
-                            name="chevron-forward"
-                            size={16}
-                            color={colors.textMuted}
-                          />
+                          <Text style={styles.parseManualBtnText}>Analyse Statement</Text>
                         </TouchableOpacity>
-                      ))}
-                    </View>
+                      </View>
+                    )}
                   </View>
+                ) : (
+                  /* SCREENSHOT TAB */
+                  <View style={styles.pickerSection}>
+                    <View
+                      style={[
+                        styles.heroBanner,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.borderLight,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[styles.heroIconCircle, { backgroundColor: colors.accentLight }]}
+                      >
+                        <Ionicons name="scan-outline" size={28} color={colors.accent} />
+                      </View>
+                      <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
+                        Batch-Import Daily Spends
+                      </Text>
+                      <Text style={[styles.heroSub, { color: colors.textSecondary }]}>
+                        Upload a screenshot of your GPay, PhonePe, or Paytm transaction history.
+                        HisabKitab detects vendors and amounts so you can log your whole day in 1 tap.
+                      </Text>
+                    </View>
 
-                  {/* Manual Paste Text Toggle */}
-                  <TouchableOpacity
-                    style={styles.manualToggle}
-                    onPress={() => setShowManualInput(!showManualInput)}
-                  >
-                    <Ionicons
-                      name={showManualInput ? 'chevron-up' : 'code-working-outline'}
-                      size={14}
-                      color={colors.textMuted}
-                    />
-                    <Text style={[styles.manualToggleText, { color: colors.textMuted }]}>
-                      {showManualInput ? 'Hide manual text paste' : 'Paste raw screenshot text'}
-                    </Text>
-                  </TouchableOpacity>
+                    {/* Screenshot Pick Buttons */}
+                    <View style={styles.buttonsRow}>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: colors.accent }]}
+                        onPress={handlePickImage}
+                        activeOpacity={0.8}
+                      >
+                        <Ionicons name="image-outline" size={19} color="#FFFFFF" />
+                        <Text style={styles.actionBtnText}>Pick Screenshot</Text>
+                      </TouchableOpacity>
 
-                  {showManualInput && (
-                    <View style={styles.manualBox}>
-                      <TextInput
+                      <TouchableOpacity
                         style={[
-                          styles.manualTextInput,
+                          styles.actionBtnSecondary,
                           {
                             backgroundColor: colors.surfaceElevated,
                             borderColor: colors.borderLight,
-                            color: colors.textPrimary,
                           },
                         ]}
-                        multiline
-                        numberOfLines={4}
-                        placeholder="Paste multi-line transaction history here..."
-                        placeholderTextColor={colors.textMuted}
-                        value={manualText}
-                        onChangeText={setManualText}
-                      />
-                      <TouchableOpacity
-                        style={[styles.parseManualBtn, { backgroundColor: colors.accent }]}
-                        onPress={() => {
-                          if (manualText.trim()) processExtractedText(manualText);
-                        }}
+                        onPress={handleTakePhoto}
+                        activeOpacity={0.8}
                       >
-                        <Text style={styles.parseManualBtnText}>Parse Text</Text>
+                        <Ionicons name="camera-outline" size={19} color={colors.accent} />
+                        <Text
+                          style={[styles.actionBtnSecondaryText, { color: colors.accent }]}
+                        >
+                          Camera
+                        </Text>
                       </TouchableOpacity>
                     </View>
-                  )}
-                </View>
+
+                    {/* Raw Text Inspector */}
+                    {rawOcrText ? (
+                      <View
+                        style={[
+                          styles.rawInspectCard,
+                          {
+                            backgroundColor: colors.surfaceElevated,
+                            borderColor: colors.accent,
+                          },
+                        ]}
+                      >
+                        <View style={styles.rawInspectHeader}>
+                          <Ionicons
+                            name="document-text-outline"
+                            size={16}
+                            color={colors.accent}
+                          />
+                          <Text
+                            style={[styles.rawInspectTitle, { color: colors.textPrimary }]}
+                          >
+                            Raw Text Extracted from Screenshot
+                          </Text>
+                        </View>
+                        <Text style={[styles.rawInspectSub, { color: colors.textMuted }]}>
+                          Review what was read from your image below, fix any typo, or add a spend:
+                        </Text>
+                        <TextInput
+                          style={[
+                            styles.rawTextInput,
+                            {
+                              backgroundColor: colors.surface,
+                              color: colors.textPrimary,
+                              borderColor: colors.borderLight,
+                            },
+                          ]}
+                          multiline
+                          numberOfLines={5}
+                          value={rawOcrText}
+                          onChangeText={setRawOcrText}
+                        />
+                        <View style={styles.rawActionRow}>
+                          <TouchableOpacity
+                            style={[
+                              styles.reparseBtn,
+                              { backgroundColor: colors.accent, flex: 1 },
+                            ]}
+                            onPress={() => processScreenshotText(rawOcrText)}
+                          >
+                            <Text style={styles.reparseBtnText}>Re-scan Text</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[
+                              styles.manualAddBtn,
+                              {
+                                backgroundColor: colors.surface,
+                                borderColor: colors.borderLight,
+                              },
+                            ]}
+                            onPress={handleAddNewItem}
+                          >
+                            <Text
+                              style={[styles.manualAddBtnText, { color: colors.accent }]}
+                            >
+                              + Add Manually
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {/* Sample Screenshot Scenarios */}
+                    <View style={styles.samplesSection}>
+                      <View style={styles.sampleTitleRow}>
+                        <Ionicons name="sparkles" size={14} color={colors.accent} />
+                        <Text style={[styles.samplesHeader, { color: colors.textSecondary }]}>
+                          OR TEST WITH SAMPLE SCREENSHOT DATA
+                        </Text>
+                      </View>
+
+                      <View style={styles.samplePillsCol}>
+                        {SAMPLE_HISTORY_SCREENSHOTS.map((sample) => (
+                          <TouchableOpacity
+                            key={sample.id}
+                            style={[
+                              styles.sampleCard,
+                              {
+                                backgroundColor: colors.surfaceElevated,
+                                borderColor: colors.borderLight,
+                              },
+                            ]}
+                            onPress={() => handleSelectSampleScreenshot(sample.text)}
+                            activeOpacity={0.7}
+                          >
+                            <View style={styles.sampleCardLeft}>
+                              <Ionicons
+                                name="receipt-outline"
+                                size={18}
+                                color={colors.accent}
+                              />
+                              <View>
+                                <Text
+                                  style={[
+                                    styles.sampleCardTitle,
+                                    { color: colors.textPrimary },
+                                  ]}
+                                >
+                                  {sample.title}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.sampleCardSub,
+                                    { color: colors.textMuted },
+                                  ]}
+                                >
+                                  {sample.description}
+                                </Text>
+                              </View>
+                            </View>
+                            <Ionicons
+                              name="chevron-forward"
+                              size={16}
+                              color={colors.textMuted}
+                            />
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  </View>
+                )
               ) : (
-                /* Review Tape: Found Transactions List */
+                /* REVIEW TAPE & STATEMENT ANALYSIS */
                 <View style={styles.reviewSection}>
-                  {/* Top Bar with Thumbnail & Count */}
+                  {/* Executive Statement Analysis Card */}
+                  {statementAnalysis && (
+                    <View
+                      style={[
+                        styles.analysisCard,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.borderLight,
+                        },
+                      ]}
+                    >
+                      {/* Analysis Header */}
+                      <TouchableOpacity
+                        style={styles.analysisHeaderRow}
+                        onPress={() => setIsAnalysisExpanded(!isAnalysisExpanded)}
+                        activeOpacity={0.7}
+                      >
+                        <View style={styles.analysisHeaderLeft}>
+                          <View
+                            style={[
+                              styles.bankBadge,
+                              { backgroundColor: colors.accentLight },
+                            ]}
+                          >
+                            <Ionicons
+                              name="business"
+                              size={14}
+                              color={colors.accent}
+                            />
+                          </View>
+                          <View>
+                            <Text
+                              style={[
+                                styles.analysisBankTitle,
+                                { color: colors.textPrimary },
+                              ]}
+                            >
+                              {statementAnalysis.bankName}
+                            </Text>
+                            {statementAnalysis.statementPeriod && (
+                              <Text
+                                style={[styles.analysisPeriod, { color: colors.textMuted }]}
+                              >
+                                {statementAnalysis.statementPeriod}
+                              </Text>
+                            )}
+                          </View>
+                        </View>
+
+                        <Ionicons
+                          name={isAnalysisExpanded ? 'chevron-up' : 'chevron-down'}
+                          size={18}
+                          color={colors.textSecondary}
+                        />
+                      </TouchableOpacity>
+
+                      {isAnalysisExpanded && (
+                        <View style={styles.analysisBody}>
+                          {/* 4-Stat Metric Grid */}
+                          <View style={styles.metricsGrid}>
+                            {/* Total Debits (Spends) */}
+                            <View
+                              style={[
+                                styles.metricBox,
+                                {
+                                  backgroundColor: colors.surface,
+                                  borderColor: colors.borderLight,
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+                                Total Spends
+                              </Text>
+                              <Text style={[styles.metricValue, { color: colors.danger }]}>
+                                {formatCurrency(
+                                  statementAnalysis.totalDebits,
+                                  settings.currencySymbol
+                                )}
+                              </Text>
+                              <Text style={[styles.metricSub, { color: colors.textMuted }]}>
+                                {statementAnalysis.debitCount} debits
+                              </Text>
+                            </View>
+
+                            {/* Total Credits (Inflow) */}
+                            <View
+                              style={[
+                                styles.metricBox,
+                                {
+                                  backgroundColor: colors.surface,
+                                  borderColor: colors.borderLight,
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+                                Total Inflow
+                              </Text>
+                              <Text style={[styles.metricValue, { color: colors.safe }]}>
+                                +{formatCurrency(
+                                  statementAnalysis.totalCredits,
+                                  settings.currencySymbol
+                                )}
+                              </Text>
+                              <Text style={[styles.metricSub, { color: colors.textMuted }]}>
+                                {statementAnalysis.creditCount} deposits
+                              </Text>
+                            </View>
+
+                            {/* Net Cashflow */}
+                            <View
+                              style={[
+                                styles.metricBox,
+                                {
+                                  backgroundColor: colors.surface,
+                                  borderColor: colors.borderLight,
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+                                Net Flow
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.metricValue,
+                                  {
+                                    color:
+                                      statementAnalysis.netCashflow >= 0
+                                        ? colors.safe
+                                        : colors.danger,
+                                  },
+                                ]}
+                              >
+                                {statementAnalysis.netCashflow >= 0 ? '+' : ''}
+                                {formatCurrency(
+                                  statementAnalysis.netCashflow,
+                                  settings.currencySymbol
+                                )}
+                              </Text>
+                              <Text style={[styles.metricSub, { color: colors.textMuted }]}>
+                                {statementAnalysis.netCashflow >= 0 ? 'Surplus' : 'Deficit'}
+                              </Text>
+                            </View>
+
+                            {/* Micro-UPI Spends */}
+                            <View
+                              style={[
+                                styles.metricBox,
+                                {
+                                  backgroundColor: colors.surface,
+                                  borderColor: colors.borderLight,
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+                                Micro-UPI (≤100)
+                              </Text>
+                              <Text style={[styles.metricValue, { color: colors.warning }]}>
+                                {statementAnalysis.microUpiCount} Spends
+                              </Text>
+                              <Text style={[styles.metricSub, { color: colors.textMuted }]}>
+                                Daily tap & go
+                              </Text>
+                            </View>
+                          </View>
+
+                          {/* Visual Category Breakdown Bar */}
+                          {statementAnalysis.categoryBreakdown.length > 0 && (
+                            <View style={styles.breakdownSection}>
+                              <Text
+                                style={[
+                                  styles.breakdownTitle,
+                                  { color: colors.textSecondary },
+                                ]}
+                              >
+                                SPENDING BREAKDOWN
+                              </Text>
+
+                              {/* Segmented Color Bar */}
+                              <View style={styles.progressBar}>
+                                {statementAnalysis.categoryBreakdown.map((catStat) => {
+                                  const cat = CATEGORIES[catStat.categoryId] || CATEGORIES.other;
+                                  return (
+                                    <View
+                                      key={catStat.categoryId}
+                                      style={{
+                                        flex: catStat.percentage,
+                                        backgroundColor: cat.color,
+                                        height: 8,
+                                      }}
+                                    />
+                                  );
+                                })}
+                              </View>
+
+                              {/* Category Pills Row */}
+                              <View style={styles.categoryPillsWrap}>
+                                {statementAnalysis.categoryBreakdown.map((catStat) => {
+                                  const cat = CATEGORIES[catStat.categoryId] || CATEGORIES.other;
+                                  return (
+                                    <View
+                                      key={catStat.categoryId}
+                                      style={[
+                                        styles.catSummaryBadge,
+                                        {
+                                          backgroundColor: cat.color + '15',
+                                          borderColor: cat.color + '44',
+                                        },
+                                      ]}
+                                    >
+                                      <View
+                                        style={[
+                                          styles.catDot,
+                                          { backgroundColor: cat.color },
+                                        ]}
+                                      />
+                                      <Text
+                                        style={[
+                                          styles.catSummaryName,
+                                          { color: colors.textPrimary },
+                                        ]}
+                                      >
+                                        {cat.name}
+                                      </Text>
+                                      <Text
+                                        style={[
+                                          styles.catSummaryVal,
+                                          { color: colors.textSecondary },
+                                        ]}
+                                      >
+                                        {catStat.percentage}% (
+                                        {formatCurrency(
+                                          catStat.total,
+                                          settings.currencySymbol
+                                        )}
+                                        )
+                                      </Text>
+                                    </View>
+                                  );
+                                })}
+                              </View>
+                            </View>
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  {/* Top Bar with Count & Selection */}
                   <View style={styles.reviewHeaderRow}>
                     <View style={styles.reviewHeaderLeft}>
                       {imageUri ? (
@@ -589,15 +1160,19 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                             { backgroundColor: colors.accentLight },
                           ]}
                         >
-                          <Ionicons name="receipt" size={18} color={colors.accent} />
+                          <Ionicons
+                            name={statementAnalysis ? 'document-text' : 'receipt'}
+                            size={18}
+                            color={colors.accent}
+                          />
                         </View>
                       )}
                       <View>
                         <Text style={[styles.foundCount, { color: colors.textPrimary }]}>
-                          Found {parsedItems.length} Transactions
+                          {documentName ? documentName : `Found ${parsedItems.length} Transactions`}
                         </Text>
                         <Text style={[styles.foundSub, { color: colors.textMuted }]}>
-                          Tap name or amount to edit • 🗑️ to delete
+                          Tap merchant or amount to edit • 🗑️ to delete
                         </Text>
                       </View>
                     </View>
@@ -629,67 +1204,122 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                     </View>
                   </View>
 
-                  {/* Collapsible Raw Text Inspector */}
-                  {rawOcrText ? (
-                    <View style={styles.rawDrawerWrap}>
+                  {/* Filter Pills: All / Spends Only / Inflow / Micro-UPI */}
+                  <View style={styles.filterPillsRow}>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        {
+                          backgroundColor:
+                            activeFilter === 'all' ? colors.accent : colors.surfaceElevated,
+                        },
+                      ]}
+                      onPress={() => setActiveFilter('all')}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          {
+                            color:
+                              activeFilter === 'all' ? '#FFFFFF' : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        All ({parsedItems.length})
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        {
+                          backgroundColor:
+                            activeFilter === 'expense'
+                              ? colors.danger
+                              : colors.surfaceElevated,
+                        },
+                      ]}
+                      onPress={() => setActiveFilter('expense')}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          {
+                            color:
+                              activeFilter === 'expense'
+                                ? '#FFFFFF'
+                                : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        Spends Only ({parsedItems.filter((i) => i.type === 'expense').length})
+                      </Text>
+                    </TouchableOpacity>
+
+                    {parsedItems.some((i) => i.type === 'income') && (
                       <TouchableOpacity
                         style={[
-                          styles.rawDrawerHeader,
-                          { backgroundColor: colors.surfaceElevated },
+                          styles.filterChip,
+                          {
+                            backgroundColor:
+                              activeFilter === 'income'
+                                ? colors.safe
+                                : colors.surfaceElevated,
+                          },
                         ]}
-                        onPress={() => setShowRawDrawer(!showRawDrawer)}
-                        activeOpacity={0.7}
+                        onPress={() => setActiveFilter('income')}
                       >
-                        <Ionicons
-                          name={showRawDrawer ? 'eye-off-outline' : 'document-text-outline'}
-                          size={14}
-                          color={colors.accent}
-                        />
-                        <Text style={[styles.rawDrawerHeaderText, { color: colors.accent }]}>
-                          {showRawDrawer
-                            ? 'Hide Raw Scanned Text'
-                            : '🔍 View / Edit Raw Text Extracted from Screenshot'}
-                        </Text>
-                      </TouchableOpacity>
-
-                      {showRawDrawer && (
-                        <View
+                        <Text
                           style={[
-                            styles.rawDrawerContent,
+                            styles.filterChipText,
                             {
-                              backgroundColor: colors.surfaceElevated,
-                              borderColor: colors.borderLight,
+                              color:
+                                activeFilter === 'income'
+                                  ? '#FFFFFF'
+                                  : colors.textSecondary,
                             },
                           ]}
                         >
-                          <TextInput
-                            style={[
-                              styles.rawTextInput,
-                              {
-                                backgroundColor: colors.surface,
-                                color: colors.textPrimary,
-                                borderColor: colors.borderLight,
-                              },
-                            ]}
-                            multiline
-                            numberOfLines={6}
-                            value={rawOcrText}
-                            onChangeText={setRawOcrText}
-                          />
-                          <TouchableOpacity
-                            style={[styles.reparseBtn, { backgroundColor: colors.accent }]}
-                            onPress={() => processExtractedText(rawOcrText)}
-                          >
-                            <Text style={styles.reparseBtnText}>Update & Re-scan Text</Text>
-                          </TouchableOpacity>
-                        </View>
-                      )}
-                    </View>
-                  ) : null}
+                          Inflow ({parsedItems.filter((i) => i.type === 'income').length})
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {parsedItems.some((i) => i.isMicroUpi) && (
+                      <TouchableOpacity
+                        style={[
+                          styles.filterChip,
+                          {
+                            backgroundColor:
+                              activeFilter === 'micro'
+                                ? colors.warning
+                                : colors.surfaceElevated,
+                          },
+                        ]}
+                        onPress={() => setActiveFilter('micro')}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            {
+                              color:
+                                activeFilter === 'micro'
+                                  ? '#FFFFFF'
+                                  : colors.textSecondary,
+                            },
+                          ]}
+                        >
+                          Micro-UPI (
+                          {parsedItems.filter((i) => i.isMicroUpi && i.type === 'expense').length}
+                          )
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
 
                   {/* Transactions Checklist */}
                   <View style={styles.checklistCol}>
-                    {parsedItems.map((item) => {
+                    {displayedItems.map((item) => {
                       const isIncome = item.type === 'income';
                       const cat = CATEGORIES[item.categoryId] || CATEGORIES.other;
                       const isEditingMerchant = editingId === item.id;
@@ -709,7 +1339,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                             },
                           ]}
                         >
-                          {/* Main Row: Checkbox + Category Icon + Merchant & Amount + Delete */}
+                          {/* Main Row */}
                           <View style={styles.cardMainRow}>
                             {/* Checkbox */}
                             <TouchableOpacity
@@ -801,11 +1431,26 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                                 <Text
                                   style={[
                                     styles.typeTag,
-                                    { color: isIncome ? colors.safe : colors.textSecondary },
+                                    {
+                                      color: isIncome
+                                        ? colors.safe
+                                        : colors.textSecondary,
+                                    },
                                   ]}
                                 >
-                                  {isIncome ? 'Refund / Credit' : cat.name}
+                                  {isIncome ? 'Inflow / Deposit' : cat.name}
                                 </Text>
+                                {item.isMicroUpi && item.type === 'expense' && (
+                                  <Text
+                                    style={[
+                                      styles.microTag,
+                                      { color: colors.warning },
+                                    ]}
+                                  >
+                                    {' '}
+                                    • Micro-UPI
+                                  </Text>
+                                )}
                               </View>
                             </View>
 
@@ -870,85 +1515,92 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                               style={styles.deleteBtn}
                               activeOpacity={0.7}
                             >
-                              <Ionicons name="trash-outline" size={15} color={colors.textMuted} />
+                              <Ionicons
+                                name="trash-outline"
+                                size={15}
+                                color={colors.textMuted}
+                              />
                             </TouchableOpacity>
                           </View>
 
-                          {/* Row 2: Category Quick Switcher Pills */}
+                          {/* Category Quick Switcher Pills */}
                           {!isIncome && (
                             <View style={styles.catPillsRow}>
-                              {(['food', 'groceries', 'commute', 'bills', 'other'] as CategoryId[]).map(
-                                (cId) => {
-                                  const c = CATEGORIES[cId];
-                                  const isCatActive = item.categoryId === cId;
-                                  return (
-                                    <TouchableOpacity
-                                      key={cId}
+                              {(
+                                [
+                                  'food',
+                                  'groceries',
+                                  'commute',
+                                  'bills',
+                                  'shopping',
+                                  'medical',
+                                  'other',
+                                ] as CategoryId[]
+                              ).map((cId) => {
+                                const c = CATEGORIES[cId];
+                                const isCatActive = item.categoryId === cId;
+                                return (
+                                  <TouchableOpacity
+                                    key={cId}
+                                    style={[
+                                      styles.catPill,
+                                      {
+                                        backgroundColor: isCatActive
+                                          ? c.color
+                                          : colors.surface,
+                                        borderColor: isCatActive
+                                          ? c.color
+                                          : colors.borderLight,
+                                      },
+                                    ]}
+                                    onPress={() => handleChangeCategory(item.id, cId)}
+                                    activeOpacity={0.7}
+                                  >
+                                    <Text
                                       style={[
-                                        styles.catPill,
+                                        styles.catPillText,
                                         {
-                                          backgroundColor: isCatActive
-                                            ? c.color
-                                            : colors.surface,
-                                          borderColor: isCatActive
-                                            ? c.color
-                                            : colors.borderLight,
+                                          color: isCatActive
+                                            ? '#FFFFFF'
+                                            : colors.textSecondary,
+                                          fontWeight: isCatActive ? '700' : '500',
                                         },
                                       ]}
-                                      onPress={() => handleChangeCategory(item.id, cId)}
-                                      activeOpacity={0.7}
                                     >
-                                      <Ionicons
-                                        name={c.icon as any}
-                                        size={10}
-                                        color={isCatActive ? '#FFFFFF' : colors.textMuted}
-                                      />
-                                      <Text
-                                        style={[
-                                          styles.catPillText,
-                                          {
-                                            color: isCatActive
-                                              ? '#FFFFFF'
-                                              : colors.textSecondary,
-                                            fontWeight: isCatActive ? '700' : '500',
-                                          },
-                                        ]}
-                                      >
-                                        {c.name.split(' ')[0]}
-                                      </Text>
-                                    </TouchableOpacity>
-                                  );
-                                }
-                              )}
+                                      {c.name}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })}
                             </View>
                           )}
                         </View>
                       );
                     })}
-
-                    {/* Add Missing Item Button */}
-                    <TouchableOpacity
-                      style={[
-                        styles.addMissedBtn,
-                        {
-                          backgroundColor: colors.surfaceElevated,
-                          borderColor: colors.borderLight,
-                        },
-                      ]}
-                      onPress={handleAddNewItem}
-                      activeOpacity={0.7}
-                    >
-                      <Ionicons name="add-circle-outline" size={16} color={colors.accent} />
-                      <Text style={[styles.addMissedBtnText, { color: colors.accent }]}>
-                        + Add Missed Transaction
-                      </Text>
-                    </TouchableOpacity>
                   </View>
+
+                  {/* Add Missed Item Button */}
+                  <TouchableOpacity
+                    style={[
+                      styles.addMissedBtn,
+                      {
+                        borderColor: colors.borderLight,
+                        backgroundColor: colors.surfaceElevated,
+                      },
+                    ]}
+                    onPress={handleAddNewItem}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="add" size={16} color={colors.accent} />
+                    <Text style={[styles.addMissedBtnText, { color: colors.accent }]}>
+                      + Add Missed Transaction
+                    </Text>
+                  </TouchableOpacity>
                 </View>
               )}
             </ScrollView>
 
-            {/* Sticky Bottom Action Bar */}
+            {/* Bottom Sticky Action Bar (Only shown when items exist) */}
             {parsedItems.length > 0 && (
               <View
                 style={[
@@ -960,15 +1612,11 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                 ]}
               >
                 <View>
-                  <Text style={[styles.bottomBarTitle, { color: colors.textPrimary }]}>
-                    {selectedItems.length} of {parsedItems.length} Selected
+                  <Text style={[styles.bottomBarTitle, { color: colors.textSecondary }]}>
+                    {selectedExpenseCount} Spends Selected
                   </Text>
-                  <Text style={[styles.bottomBarTotal, { color: colors.accent }]}>
-                    Total:{' '}
-                    {formatCurrency(
-                      Math.max(0, totalSelectedExpense - totalSelectedIncome),
-                      settings.currencySymbol
-                    )}
+                  <Text style={[styles.bottomBarTotal, { color: colors.textPrimary }]}>
+                    {formatCurrency(totalSelectedExpense, settings.currencySymbol)}
                   </Text>
                 </View>
 
@@ -977,7 +1625,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                     styles.batchConfirmBtn,
                     {
                       backgroundColor:
-                        selectedItems.length > 0 ? colors.accent : colors.borderLight,
+                        selectedItems.length > 0 ? colors.accent : colors.surface,
                     },
                   ]}
                   onPress={handleConfirmBatch}
@@ -986,7 +1634,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                 >
                   <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
                   <Text style={styles.batchConfirmBtnText}>
-                    Log {selectedItems.length} Spends
+                    Add {selectedItems.length} to Spends
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1001,26 +1649,26 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(0,0,0,0.7)',
     justifyContent: 'flex-end',
   },
   safeContainer: {
-    maxHeight: '92%',
+    flex: 1,
+    justifyContent: 'flex-end',
   },
   modalCard: {
+    height: '92%',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     overflow: 'hidden',
-    maxHeight: '100%',
-    display: 'flex',
-    flexDirection: 'column',
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 14,
     borderBottomWidth: 1,
   },
   headerTitleWrap: {
@@ -1029,19 +1677,20 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   headerIconBox: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
   headerSub: {
     fontSize: 11,
-    marginTop: 1,
+    fontWeight: '500',
   },
   closeBtn: {
     width: 32,
@@ -1050,42 +1699,80 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollArea: {
-    maxHeight: 520,
+  tabSegmentContainer: {
+    flexDirection: 'row',
+    marginHorizontal: 20,
+    marginTop: 12,
+    marginBottom: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 3,
   },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 24,
-  },
-  loadingContainer: {
-    paddingVertical: 50,
+  tabSegmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 9,
+  },
+  tabSegmentBtnActive: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  tabSegmentText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  scrollArea: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 20,
+    paddingBottom: 40,
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 80,
     gap: 12,
   },
   loadingTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     marginTop: 8,
   },
   loadingSub: {
     fontSize: 12,
+    textAlign: 'center',
+    maxWidth: 260,
   },
   pickerSection: {
     gap: 16,
   },
   heroBanner: {
-    padding: 18,
-    borderRadius: 16,
-    borderWidth: 1,
     alignItems: 'center',
+    padding: 22,
+    borderRadius: 18,
+    borderWidth: 1,
     textAlign: 'center',
-    gap: 8,
+  },
+  heroIconCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
   },
   heroTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
-    marginTop: 4,
+    marginBottom: 6,
   },
   heroSub: {
     fontSize: 12,
@@ -1094,7 +1781,7 @@ const styles = StyleSheet.create({
   },
   buttonsRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
   },
   actionBtn: {
     flex: 1,
@@ -1111,31 +1798,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   actionBtnSecondary: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
+    paddingHorizontal: 20,
     paddingVertical: 14,
     borderRadius: 14,
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
   actionBtnSecondaryText: {
     fontSize: 14,
     fontWeight: '700',
   },
   samplesSection: {
-    marginTop: 10,
-    gap: 8,
+    marginTop: 4,
   },
   sampleTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 4,
+    marginBottom: 10,
   },
   samplesHeader: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
   },
@@ -1154,6 +1840,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
   },
   sampleCardTitle: {
     fontSize: 13,
@@ -1161,35 +1848,35 @@ const styles = StyleSheet.create({
   },
   sampleCardSub: {
     fontSize: 11,
-    marginTop: 2,
+    marginTop: 1,
   },
   manualToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 6,
-    marginTop: 6,
+    paddingVertical: 8,
   },
   manualToggleText: {
     fontSize: 12,
+    fontWeight: '600',
   },
   manualBox: {
-    gap: 8,
+    gap: 10,
   },
   manualTextInput: {
-    borderWidth: 1,
     borderRadius: 12,
+    borderWidth: 1,
     padding: 12,
     fontSize: 12,
-    minHeight: 80,
+    minHeight: 90,
     textAlignVertical: 'top',
   },
   parseManualBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 12,
+    borderRadius: 12,
   },
   parseManualBtnText: {
     color: '#FFFFFF',
@@ -1199,16 +1886,122 @@ const styles = StyleSheet.create({
   reviewSection: {
     gap: 12,
   },
+  analysisCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    marginBottom: 4,
+  },
+  analysisHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  analysisHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  bankBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  analysisBankTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  analysisPeriod: {
+    fontSize: 10,
+    fontWeight: '500',
+  },
+  analysisBody: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    gap: 12,
+  },
+  metricsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  metricBox: {
+    flex: 1,
+    minWidth: '46%',
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 10,
+  },
+  metricLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  metricValue: {
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  metricSub: {
+    fontSize: 10,
+    marginTop: 2,
+  },
+  breakdownSection: {
+    gap: 8,
+    marginTop: 2,
+  },
+  breakdownTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  progressBar: {
+    flexDirection: 'row',
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  categoryPillsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  catSummaryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 0.5,
+  },
+  catDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  catSummaryName: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  catSummaryVal: {
+    fontSize: 10,
+  },
   reviewHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 4,
   },
   reviewHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
   },
   thumbnailImage: {
     width: 36,
@@ -1224,7 +2017,7 @@ const styles = StyleSheet.create({
   },
   foundCount: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   foundSub: {
     fontSize: 11,
@@ -1243,54 +2036,27 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
-  rawDrawerWrap: {
-    borderRadius: 12,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-  },
-  rawDrawerHeader: {
+  filterPillsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    flexWrap: 'wrap',
+    gap: 6,
+    marginVertical: 4,
   },
-  rawDrawerHeaderText: {
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  filterChipText: {
     fontSize: 11,
-    fontWeight: '700',
-  },
-  rawDrawerContent: {
-    padding: 10,
-    gap: 8,
-    borderTopWidth: 1,
-  },
-  rawTextInput: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 10,
-    fontSize: 11,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    maxHeight: 120,
-    textAlignVertical: 'top',
-  },
-  reparseBtn: {
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reparseBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12,
     fontWeight: '700',
   },
   checklistCol: {
-    gap: 10,
+    gap: 8,
   },
   reviewCard: {
     borderRadius: 14,
-    borderWidth: 1.5,
+    borderWidth: 1,
     padding: 12,
     gap: 10,
   },
@@ -1305,7 +2071,7 @@ const styles = StyleSheet.create({
   catIconWrap: {
     width: 32,
     height: 32,
-    borderRadius: 8,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1315,10 +2081,10 @@ const styles = StyleSheet.create({
   merchantTouchable: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   cardMerchant: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
   },
   editRow: {
@@ -1327,12 +2093,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   editInput: {
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    fontSize: 12,
     flex: 1,
+    fontSize: 13,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   editAmountRow: {
     flexDirection: 'row',
@@ -1340,12 +2106,12 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   editAmountInput: {
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    fontSize: 13,
     width: 65,
+    fontSize: 13,
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+    borderRadius: 6,
+    borderWidth: 1,
     textAlign: 'right',
   },
   editCheckBtn: {
@@ -1366,6 +2132,10 @@ const styles = StyleSheet.create({
   typeTag: {
     fontSize: 10,
     fontWeight: '600',
+  },
+  microTag: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   amountWrap: {
     alignItems: 'flex-end',
@@ -1422,7 +2192,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
+    paddingHorizontal: 20,
     paddingVertical: 14,
     borderTopWidth: 1,
   },
@@ -1431,7 +2201,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   bottomBarTotal: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     marginTop: 2,
   },
@@ -1449,7 +2219,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   rawInspectCard: {
-    marginTop: 14,
+    marginTop: 10,
     borderRadius: 14,
     borderWidth: 1,
     padding: 14,
@@ -1485,5 +2255,24 @@ const styles = StyleSheet.create({
   manualAddBtnText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  reparseBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  reparseBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  rawTextInput: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 10,
+    fontSize: 11,
+    minHeight: 70,
+    textAlignVertical: 'top',
   },
 });
