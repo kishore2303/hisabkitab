@@ -331,40 +331,70 @@ function base64ToArrayBuffer(base64Data: string): ArrayBuffer {
 
 /**
  * Reads a local or remote URI into an ArrayBuffer across Web, iOS, and Android.
+ * Never returns an empty (0-byte) buffer — falls through to the next reader layer.
  */
 async function readUriAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
   const errors: string[] = [];
 
   if (Platform.OS !== 'web') {
-    // Layer 1: expo-file-system/legacy (widest compatibility in Expo Go & standalone)
+    // Layer 1: expo-file-system/legacy base64
     try {
       const legacyFS = await import('expo-file-system/legacy');
       const b64 = await legacyFS.readAsStringAsync(uri, { encoding: 'base64' });
       if (b64 && b64.length > 0) {
-        return base64ToArrayBuffer(b64);
+        const buf = base64ToArrayBuffer(b64);
+        if (buf.byteLength > 0) return buf;
+        errors.push('LegacyFS: decoded 0 bytes');
+      } else {
+        errors.push('LegacyFS: empty string');
       }
     } catch (legacyErr: any) {
       errors.push(`LegacyFS: ${legacyErr?.message || legacyErr}`);
     }
 
-    // Layer 2: expo-file-system modern File API
+    // Layer 2: expo-file-system modern File.bytes() (copy into fresh ArrayBuffer)
     try {
       const { File } = await import('expo-file-system');
       const file = new File(uri);
-      return await file.arrayBuffer();
+      const rawBytes = await file.bytes();
+      if (rawBytes && rawBytes.length > 0) {
+        const copy = new Uint8Array(rawBytes.length);
+        copy.set(rawBytes);
+        return copy.buffer;
+      }
+      errors.push(`FileAPI: bytes length=${rawBytes?.length ?? 'null'}`);
     } catch (fsErr: any) {
       errors.push(`FileAPI: ${fsErr?.message || fsErr}`);
     }
+
+    // Layer 3: React Native fetch -> Blob -> FileReader.readAsDataURL (BlobModule ContentResolver)
+    try {
+      const res = await fetch(uri);
+      const blob = await res.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('FileReader error'));
+        reader.readAsDataURL(blob);
+      });
+      if (dataUrl && dataUrl.includes(',')) {
+        const buf = base64ToArrayBuffer(dataUrl);
+        if (buf.byteLength > 0) return buf;
+      }
+      errors.push(`BlobReader: size=${blob?.size ?? 0}`);
+    } catch (blobErr: any) {
+      errors.push(`BlobReader: ${blobErr?.message || blobErr}`);
+    }
   }
 
-  // Layer 3: XHR arraybuffer (Web & remote URLs)
+  // Layer 4: XHR arraybuffer (Web & remote URLs)
   try {
-    return await new Promise<ArrayBuffer>((resolve, reject) => {
+    const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('GET', uri, true);
       xhr.responseType = 'arraybuffer';
       xhr.onload = () => {
-        if (xhr.response) {
+        if (xhr.response && (xhr.response as ArrayBuffer).byteLength > 0) {
           resolve(xhr.response as ArrayBuffer);
         } else {
           reject(new Error(`Empty response (status ${xhr.status})`));
@@ -373,11 +403,12 @@ async function readUriAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
       xhr.onerror = () => reject(new Error('XHR file read error'));
       xhr.send();
     });
+    if (buf.byteLength > 0) return buf;
   } catch (xhrErr: any) {
     errors.push(`XHR: ${xhrErr?.message || xhrErr}`);
   }
 
-  throw new Error(errors.join(' | '));
+  throw new Error(`[uri=${uri.slice(0, 32)}...] ${errors.join(' | ')}`);
 }
 
 /**
