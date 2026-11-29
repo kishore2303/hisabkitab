@@ -247,7 +247,7 @@ export function parsePhonePeStatement(rawText: string): ParsedHistoryItem[] {
 
       if (amount > 0 && merchant) {
         const cleanMerchant = cleanBankNarration(merchant);
-        const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(cleanMerchant);
+        const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(cleanMerchant, amount);
         const skipReason = type === 'expense' ? detectSkipReason(cleanMerchant) : undefined;
 
         items.push({
@@ -347,7 +347,7 @@ function parseStatementRow(
     }
   }
 
-  const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(merchant);
+  const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(merchant, txnAmount);
   const skipReason = type === 'expense' ? detectSkipReason(merchant) : undefined;
 
   return {
@@ -384,7 +384,7 @@ export function parseGooglePayStatement(rawText: string): ParsedHistoryItem[] {
     const amount = parseFloat(m[5].replace(/,/g, ''));
 
     if (!isNaN(amount) && amount > 0) {
-      const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(merchant);
+      const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(merchant, amount);
       const skipReason = type === 'expense' ? detectSkipReason(merchant) : undefined;
 
       items.push({

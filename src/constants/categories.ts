@@ -49,6 +49,12 @@ export const CATEGORIES: Record<string, Category> = {
     icon: 'trending-up',
     color: '#6366F1', // Indigo
   },
+  micro_upi: {
+    id: 'micro_upi',
+    name: 'Micro-UPI (≤₹100)',
+    icon: 'flash',
+    color: '#F97316', // Orange
+  },
   income: {
     id: 'income',
     name: 'Refund / Inflow',

@@ -78,6 +78,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   const colors = THEME[theme];
   const [period, setPeriod] = useState<InsightsPeriod>('month');
   const [selectedCatId, setSelectedCatId] = useState<CategoryId | null>(null);
+  const [microExpanded, setMicroExpanded] = useState(false);
 
   const nowDate = new Date();
   const currentYearMonth: YearMonth = {
@@ -160,7 +161,10 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   );
 
   const microExpenses = useMemo(
-    () => expenseItems.filter((e) => e.amount <= 100),
+    () =>
+      expenseItems
+        .filter((e) => e.amount <= 100)
+        .sort((a, b) => b.timestamp - a.timestamp),
     [expenseItems]
   );
   const microTotal = useMemo(
@@ -168,6 +172,29 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
     [microExpenses]
   );
   const microPercent =
+    totalSpent > 0 ? Math.round((microTotal / totalSpent) * 100) : 0;
+
+  const prevMonthMicroCount = useMemo(
+    () => prevMonthExpenseItems.filter((e) => e.amount <= 100).length,
+    [prevMonthExpenseItems]
+  );
+
+  const microCategoryBreakdown = useMemo(() => {
+    const grouped: Record<string, { count: number; total: number }> = {};
+    microExpenses.forEach((e) => {
+      const key = e.categoryId || 'other';
+      if (!grouped[key]) grouped[key] = { count: 0, total: 0 };
+      grouped[key].count += 1;
+      grouped[key].total += e.amount;
+    });
+    return Object.entries(grouped)
+      .map(([catId, stats]) => ({
+        catId,
+        cat: getCategoryInfo(catId, customCategories),
+        ...stats,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [microExpenses, customCategories]);
     totalSpent > 0 ? Math.round((microTotal / totalSpent) * 100) : 0;
 
   // Build sorted category slices for Donut Chart & breakdown rows
@@ -724,32 +751,103 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
         </View>
       </View>
 
-      {/* Micro-UPI Leaks Card */}
-      <View
+      {/* Micro-UPI Leaks Card (Expandable Cross-Category Spotlight) */}
+      <TouchableOpacity
         style={[
           styles.card,
           { backgroundColor: colors.surface, borderColor: colors.border },
         ]}
+        onPress={() => setMicroExpanded((prev) => !prev)}
+        activeOpacity={0.8}
       >
-        <View style={styles.microHeader}>
-          <Ionicons name="cafe" size={16} color={colors.warning} />
-          <Text style={[styles.microBadgeText, { color: colors.warning }]}>
-            UPI MICRO-LEAKS (≤ {settings.currencySymbol}100)
-          </Text>
+        <View style={styles.microHeaderRow}>
+          <View style={styles.microHeader}>
+            <Ionicons name="flash" size={16} color={colors.warning} />
+            <Text style={[styles.microBadgeText, { color: colors.warning }]}>
+              MICRO-UPI TRACKER (≤ {settings.currencySymbol}100)
+            </Text>
+          </View>
+          <Ionicons
+            name={microExpanded ? 'chevron-up' : 'chevron-down'}
+            size={16}
+            color={colors.textMuted}
+          />
         </View>
+
         <View style={styles.microRow}>
           <Text style={[styles.microBig, { color: colors.textPrimary }]}>
             {formatCurrency(microTotal, settings.currencySymbol)}
           </Text>
           <Text style={[styles.microPercent, { color: colors.warning }]}>
-            {microPercent}% of spend
+            {microExpenses.length} txns • {microPercent}% of spend
           </Text>
         </View>
+
         <Text style={[styles.microSub, { color: colors.textSecondary }]}>
-          Across {microExpenses.length} small tap-and-go payments (~
-          {Math.round(microTotal / 15)} cutting chais).
+          All ≤ {settings.currencySymbol}100 spends across categories
+          {period === 'month' && prevMonthTotalSpent > 0
+            ? ` • ${microExpenses.length} vs ${prevMonthMicroCount} in ${SHORT_MONTHS[prevMonth.month]}`
+            : ` (~${Math.round(microTotal / 15)} cutting chais)`}
+          . Tap to {microExpanded ? 'hide' : 'inspect'}.
         </Text>
-      </View>
+
+        {microExpanded && microExpenses.length > 0 && (
+          <View
+            style={[
+              styles.microExpandedBox,
+              { borderTopColor: colors.border },
+            ]}
+          >
+            {/* Category Breakdown Pills (sums strictly to microExpenses.length) */}
+            <View style={styles.microSplitRow}>
+              {microCategoryBreakdown.map((item) => (
+                <View
+                  key={item.catId}
+                  style={[
+                    styles.microSplitPill,
+                    {
+                      backgroundColor: item.cat.color + '18',
+                      borderColor: item.cat.color + '44',
+                    },
+                  ]}
+                >
+                  <Text style={[styles.microSplitText, { color: item.cat.color }]}>
+                    {item.cat.name}: {item.count} ({formatCurrency(item.total, settings.currencySymbol)})
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            {/* Recent Micro-UPI Transactions */}
+            {microExpenses.slice(0, 10).map((item) => {
+              const cat = getCategoryInfo(item.categoryId, customCategories);
+              return (
+                <TouchableOpacity
+                  key={item.id}
+                  style={styles.drillRow}
+                  onPress={() => onEditExpense?.(item)}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.drillLeft}>
+                    <Text
+                      style={[styles.drillMerchant, { color: colors.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {item.merchant || item.note || cat.name}
+                    </Text>
+                    <Text style={[styles.drillDate, { color: colors.textMuted }]}>
+                      {cat.name} • {formatDateTime(item.timestamp)}
+                    </Text>
+                  </View>
+                  <Text style={[styles.drillAmount, { color: colors.textPrimary }]}>
+                    {formatCurrency(item.amount, settings.currencySymbol)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+      </TouchableOpacity>
     </ScrollView>
   );
 };
@@ -1012,11 +1110,38 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '800',
   },
+  microHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
   microHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 6,
+  },
+  microExpandedBox: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    gap: 8,
+  },
+  microSplitRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 4,
+  },
+  microSplitPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  microSplitText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   microBadgeText: {
     fontSize: 11,

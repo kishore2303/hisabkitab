@@ -9,6 +9,7 @@ export type BuiltInCategoryId =
   | 'medical'
   | 'fun'
   | 'investment'
+  | 'micro_upi'
   | 'income'
   | 'other';
 

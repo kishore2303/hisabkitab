@@ -23,7 +23,7 @@ interface ExpenseListProps {
   theme?: 'dark' | 'light';
 }
 
-type TypeFilterTab = 'all' | 'expense' | 'income';
+type TypeFilterTab = 'all' | 'expense' | 'micro' | 'income';
 
 export const ExpenseList: React.FC<ExpenseListProps> = ({
   expenses,
@@ -42,6 +42,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     return expenses.filter((item) => {
       // Type filter
       if (typeTab === 'expense' && item.type === 'income') return false;
+      if (typeTab === 'micro' && (item.type === 'income' || item.amount > 100)) return false;
       if (typeTab === 'income' && item.type !== 'income') return false;
 
       if (!searchQuery.trim()) return true;
@@ -59,6 +60,10 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
 
   const expenseCount = useMemo(
     () => expenses.filter((e) => e.type !== 'income').length,
+    [expenses]
+  );
+  const microCount = useMemo(
+    () => expenses.filter((e) => e.type !== 'income' && e.amount <= 100).length,
     [expenses]
   );
   const incomeCount = useMemo(
@@ -124,6 +129,24 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               ]}
             >
               Spent ({expenseCount})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterPill,
+              typeTab === 'micro' && { backgroundColor: colors.warning },
+            ]}
+            onPress={() => setTypeTab('micro')}
+          >
+            <Text
+              style={[
+                styles.typeFilterText,
+                { color: typeTab === 'micro' ? '#FFFFFF' : colors.warning },
+                typeTab === 'micro' && { fontWeight: '700' },
+              ]}
+            >
+              ≤₹100 ({microCount})
             </Text>
           </TouchableOpacity>
 
