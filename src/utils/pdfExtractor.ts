@@ -142,32 +142,50 @@ function uint8ToString(bytes: Uint8Array): string {
   }
 }
 
-function decompressStreamBytes(rawStream: string): string {
+function decompressStreamBytes(
+  rawStream: string,
+  onError?: (err: string) => void
+): string {
   const streamBytes = new Uint8Array(rawStream.length);
   for (let j = 0; j < rawStream.length; j++) {
     streamBytes[j] = rawStream.charCodeAt(j);
   }
   try {
     return uint8ToString(pako.inflate(streamBytes));
-  } catch {
+  } catch (e1: any) {
     try {
       return uint8ToString(pako.inflateRaw(streamBytes));
-    } catch {
+    } catch (e2: any) {
+      if (onError) onError(e1?.message || e2?.message || 'inflate failed');
       return rawStream;
     }
   }
+}
+
+export interface PdfExtractionResult {
+  text: string;
+  stats: {
+    objs: number;
+    streams: number;
+    pages: number;
+    fonts: number;
+    btBlocks: number;
+    inflateErr?: string;
+  };
 }
 
 /**
  * Extracts human-readable text from a PDF binary string, resolving per-object boundaries,
  * ToUnicode CMaps (1-byte & 2-byte Identity-H), and both Tj and TJ hex/literal arrays.
  */
-export function extractTextFromPdfBinaryString(str: string): string {
+export function extractTextFromPdfBinaryStringDetailed(str: string): PdfExtractionResult {
   if (/\/Encrypt\b/.test(str)) {
     throw new Error(
       'This PDF is password-protected. Please unlock it (e.g. Print -> Save as PDF) or copy and paste the statement text directly.'
     );
   }
+
+  let firstInflateErr: string | undefined;
 
   // 1. Parse every PDF object cleanly (stopping at endobj so streams never bleed across objects)
   const objBodyMap = new Map<string, string>();
@@ -182,7 +200,12 @@ export function extractTextFromPdfBinaryString(str: string): string {
 
     const streamMatch = body.match(/stream\r?\n([\s\S]*?)\r?\nendstream/);
     if (streamMatch) {
-      objStreamMap.set(objNum, decompressStreamBytes(streamMatch[1]));
+      objStreamMap.set(
+        objNum,
+        decompressStreamBytes(streamMatch[1], (err) => {
+          if (!firstInflateErr) firstInflateErr = err;
+        })
+      );
     }
   }
 
@@ -251,6 +274,7 @@ export function extractTextFromPdfBinaryString(str: string): string {
 
   // 5. Decode text from content streams using active font CMaps
   const decodedPages: string[] = [];
+  let btBlocks = 0;
 
   for (const streamContent of contentStreams) {
     let currentFont = fontCMapLookup.size > 0 ? Array.from(fontCMapLookup.keys())[0] : '';
@@ -259,6 +283,7 @@ export function extractTextFromPdfBinaryString(str: string): string {
     const pageLines: string[] = [];
 
     while ((btMatch = btRegex.exec(streamContent)) !== null) {
+      btBlocks++;
       const block = btMatch[0];
       let lineText = '';
 
@@ -298,13 +323,24 @@ export function extractTextFromPdfBinaryString(str: string): string {
     }
   }
 
-  return decodedPages.join('\n\n');
+  return {
+    text: decodedPages.join('\n\n'),
+    stats: {
+      objs: objBodyMap.size,
+      streams: objStreamMap.size,
+      pages: pageContentsObjs.length,
+      fonts: fontCMapLookup.size,
+      btBlocks,
+      inflateErr: firstInflateErr,
+    },
+  };
 }
 
-/**
- * Extracts text from an ArrayBuffer of a PDF.
- */
-export function extractTextFromPdfArrayBuffer(arrayBuffer: ArrayBuffer): string {
+export function extractTextFromPdfBinaryString(str: string): string {
+  return extractTextFromPdfBinaryStringDetailed(str).text;
+}
+
+function arrayBufferToBinaryString(arrayBuffer: ArrayBuffer): string {
   const bytes = new Uint8Array(arrayBuffer);
   let binaryString = '';
   const chunkSize = 8192;
@@ -314,7 +350,14 @@ export function extractTextFromPdfArrayBuffer(arrayBuffer: ArrayBuffer): string 
       Array.from(bytes.subarray(i, Math.min(i + chunkSize, bytes.length)))
     );
   }
-  return extractTextFromPdfBinaryString(binaryString);
+  return binaryString;
+}
+
+/**
+ * Extracts text from an ArrayBuffer of a PDF.
+ */
+export function extractTextFromPdfArrayBuffer(arrayBuffer: ArrayBuffer): string {
+  return extractTextFromPdfBinaryStringDetailed(arrayBufferToBinaryString(arrayBuffer)).text;
 }
 
 function base64ToArrayBuffer(base64Data: string): ArrayBuffer {
@@ -438,13 +481,14 @@ export async function extractTextFromPdf(
     }
 
     if (arrayBuffer) {
-      const extracted = extractTextFromPdfArrayBuffer(arrayBuffer);
+      const binStr = arrayBufferToBinaryString(arrayBuffer);
+      const { text: extracted, stats } = extractTextFromPdfBinaryStringDetailed(binStr);
       if (extracted && extracted.trim().length > 20) {
         return extracted;
       }
       const bytes = new Uint8Array(arrayBuffer);
       const head = String.fromCharCode.apply(null, Array.from(bytes.subarray(0, 8))).replace(/[^\x20-\x7E]/g, '?');
-      clientErrorDetail = `No text extracted (bytes=${bytes.byteLength}, head="${head}", textLen=${extracted.trim().length}).`;
+      clientErrorDetail = `No text extracted (bytes=${bytes.byteLength}, head="${head}", objs=${stats.objs}, streams=${stats.streams}, pages=${stats.pages}, fonts=${stats.fonts}, bt=${stats.btBlocks}, inflateErr=${stats.inflateErr || 'none'}).`;
     } else {
       clientErrorDetail = 'File reader returned empty ArrayBuffer.';
     }
