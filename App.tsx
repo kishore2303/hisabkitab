@@ -3,12 +3,12 @@ import {
   StyleSheet,
   View,
   ScrollView,
-  SafeAreaView,
   Text,
   TouchableOpacity,
   Animated,
   Platform,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -77,7 +77,7 @@ import {
 } from './src/components/ScreenshotImportModal';
 import { useShareIntent } from 'expo-share-intent';
 
-export default function App() {
+function AppContent() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [chips, setChips] = useState<QuickChip[]>([]);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
@@ -552,6 +552,7 @@ export default function App() {
 
   return (
     <SafeAreaView
+      edges={['top', 'bottom', 'left', 'right']}
       style={[
         styles.safeArea,
         { backgroundColor: colors.bg },
@@ -910,6 +911,14 @@ export default function App() {
         theme={settings.theme}
       />
     </SafeAreaView>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AppContent />
+    </SafeAreaProvider>
   );
 }
 
