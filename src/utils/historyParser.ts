@@ -208,6 +208,13 @@ const CATEGORY_KEYWORDS: { category: CategoryId; keywords: string[] }[] = [
     keywords: ['refund', 'cashback', 'reward', 'received from', 'salary', 'dividend'],
   },
   {
+    category: 'investment',
+    keywords: [
+      'gold purchased', 'digital gold', 'mutual fund', 'zerodha', 'groww',
+      'kuvera', 'coin', 'nps', 'ppf', 'fixed deposit', 'fd ',
+    ],
+  },
+  {
     category: 'medical',
     keywords: [
       'pharma', 'medical', 'meds', 'chemist', 'apollo', '1mg', 'netmeds',

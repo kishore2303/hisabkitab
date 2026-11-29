@@ -18,6 +18,7 @@ import {
   QuickChip,
   TimeFilter,
   UserSettings,
+  Category,
   CategoryId,
   TransactionType,
   StreakData,
@@ -43,6 +44,8 @@ import {
   hasCompletedOnboarding,
   setOnboardingCompleted,
   generateChipsFromHabits,
+  loadCustomCategories,
+  saveCustomCategories,
 } from './src/utils/storage';
 import {
   isSameDay,
@@ -71,6 +74,7 @@ import { OnboardingModal } from './src/components/OnboardingModal';
 import { QuickAdjustModal } from './src/components/QuickAdjustModal';
 import { MarketRunModal } from './src/components/MarketRunModal';
 import { InsightsView } from './src/components/InsightsView';
+import { AddCategoryModal } from './src/components/AddCategoryModal';
 import {
   ScreenshotImportModal,
   IncomingSharePayload,
@@ -80,6 +84,7 @@ import { useShareIntent } from 'expo-share-intent';
 function AppContent() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [chips, setChips] = useState<QuickChip[]>([]);
+  const [customCategories, setCustomCategories] = useState<Category[]>([]);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [filter, setFilter] = useState<TimeFilter>('today');
   const [activeTab, setActiveTab] = useState<'home' | 'insights' | 'activity'>('home');
@@ -107,6 +112,7 @@ function AppContent() {
   const [adjustingChip, setAdjustingChip] = useState<QuickChip | null>(null);
   const [showMarketRun, setShowMarketRun] = useState(false);
   const [showScreenshotScan, setShowScreenshotScan] = useState(false);
+  const [showAddCategory, setShowAddCategory] = useState(false);
   const [pendingSharedFile, setPendingSharedFile] = useState<IncomingSharePayload | null>(null);
 
   // OS Share Sheet listener (receives PDFs, screenshots, or text shared into HisabKitab)
@@ -145,6 +151,7 @@ function AppContent() {
       const loadedExpenses = await loadExpenses();
       const loadedSettings = await loadSettings();
       const loadedChips = await loadQuickChips();
+      const loadedCustomCategories = await loadCustomCategories();
       const loadedStreak = await loadStreak();
       const loadedImpulses = await loadSavedImpulses();
       const completedOnboarding = await hasCompletedOnboarding();
@@ -152,6 +159,7 @@ function AppContent() {
       setExpenses(loadedExpenses);
       setSettings(loadedSettings);
       setChips(loadedChips);
+      setCustomCategories(loadedCustomCategories);
       setStreak(loadedStreak);
       setSavedImpulses(loadedImpulses);
 
@@ -630,6 +638,7 @@ function AppContent() {
             onOpenManageChips={() => setShowManageChips(true)}
             onOpenMarketRun={() => setShowMarketRun(true)}
             settings={settings}
+            customCategories={customCategories}
             theme={settings.theme}
           />
 
@@ -640,6 +649,7 @@ function AppContent() {
             onEditExpense={(exp) => setEditingExpense(exp)}
             onOpenQuickAdd={() => setShowQuickAdd(true)}
             settings={settings}
+            customCategories={customCategories}
             theme={settings.theme}
           />
 
@@ -665,6 +675,7 @@ function AppContent() {
         <InsightsView
           expenses={expenses}
           settings={settings}
+          customCategories={customCategories}
           onEditExpense={(exp) => setEditingExpense(exp)}
           theme={settings.theme}
         />
@@ -720,6 +731,7 @@ function AppContent() {
             onEditExpense={(exp) => setEditingExpense(exp)}
             onOpenQuickAdd={() => setShowQuickAdd(true)}
             settings={settings}
+            customCategories={customCategories}
             theme={settings.theme}
           />
         </ScrollView>
@@ -805,6 +817,7 @@ function AppContent() {
         onConfirm={handleConfirmAdjustChip}
         onOpenMarketRun={() => setShowMarketRun(true)}
         settings={settings}
+        customCategories={customCategories}
         theme={settings.theme}
       />
 
@@ -830,6 +843,7 @@ function AppContent() {
         quickChips={chips}
         onConfirmSweep={handleConfirmSweep}
         settings={settings}
+        customCategories={customCategories}
         theme={settings.theme}
       />
 
@@ -847,6 +861,8 @@ function AppContent() {
         onClose={() => setShowQuickAdd(false)}
         onSave={handleSaveExpense}
         settings={settings}
+        customCategories={customCategories}
+        onOpenAddCategory={() => setShowAddCategory(true)}
         theme={settings.theme}
       />
 
@@ -856,6 +872,7 @@ function AppContent() {
         onConfirm={handleConfirmSmsExpense}
         onOpenScreenshotScan={() => setShowScreenshotScan(true)}
         settings={settings}
+        customCategories={customCategories}
         theme={settings.theme}
       />
 
@@ -867,6 +884,8 @@ function AppContent() {
         initialSharedFile={pendingSharedFile}
         onClearSharedFile={() => setPendingSharedFile(null)}
         settings={settings}
+        customCategories={customCategories}
+        onOpenAddCategory={() => setShowAddCategory(true)}
         theme={settings.theme}
       />
 
@@ -884,6 +903,7 @@ function AppContent() {
         chips={chips}
         onSaveChips={handleSaveChips}
         settings={settings}
+        customCategories={customCategories}
         theme={settings.theme}
       />
 
@@ -894,6 +914,21 @@ function AppContent() {
         onUpdate={handleUpdateExpense}
         onDelete={handleDeleteExpense}
         settings={settings}
+        customCategories={customCategories}
+        onOpenAddCategory={() => setShowAddCategory(true)}
+        theme={settings.theme}
+      />
+
+      <AddCategoryModal
+        visible={showAddCategory}
+        onClose={() => setShowAddCategory(false)}
+        onSaveCategory={(newCat) => {
+          const updated = [...customCategories, newCat];
+          setCustomCategories(updated);
+          saveCustomCategories(updated);
+          triggerToast(`Added "${newCat.name}" category`);
+        }}
+        enableHaptics={settings.enableHaptics}
         theme={settings.theme}
       />
 

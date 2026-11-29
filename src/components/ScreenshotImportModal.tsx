@@ -18,8 +18,8 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
+import { getAllCategoriesMap, getCategoryInfo } from '../constants/categories';
 import {
   formatCurrency,
   parseDateTextToTimestamp,
@@ -56,6 +56,8 @@ interface ScreenshotImportModalProps {
   initialSharedFile?: IncomingSharePayload | null;
   onClearSharedFile?: () => void;
   settings: UserSettings;
+  customCategories?: Category[];
+  onOpenAddCategory?: () => void;
   theme?: 'dark' | 'light';
 }
 
@@ -70,6 +72,8 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   initialSharedFile = null,
   onClearSharedFile,
   settings,
+  customCategories = [],
+  onOpenAddCategory,
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -1180,7 +1184,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                               {/* Segmented Color Bar */}
                               <View style={styles.progressBar}>
                                 {statementAnalysis.categoryBreakdown.map((catStat) => {
-                                  const cat = CATEGORIES[catStat.categoryId] || CATEGORIES.other;
+                                  const cat = getCategoryInfo(catStat.categoryId, customCategories);
                                   return (
                                     <View
                                       key={catStat.categoryId}
@@ -1197,7 +1201,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                               {/* Category Pills Row */}
                               <View style={styles.categoryPillsWrap}>
                                 {statementAnalysis.categoryBreakdown.map((catStat) => {
-                                  const cat = CATEGORIES[catStat.categoryId] || CATEGORIES.other;
+                                  const cat = getCategoryInfo(catStat.categoryId, customCategories);
                                   return (
                                     <View
                                       key={catStat.categoryId}
@@ -1506,7 +1510,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                   <View style={styles.checklistCol}>
                     {displayedItems.map((item) => {
                       const isIncome = item.type === 'income';
-                      const cat = CATEGORIES[item.categoryId] || CATEGORIES.other;
+                      const cat = getCategoryInfo(item.categoryId, customCategories);
                       const isEditingMerchant = editingId === item.id;
                       const isEditingAmount = editingAmountId === item.id;
 
@@ -1741,52 +1745,66 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                           {/* Category Quick Switcher Pills */}
                           {!isIncome && (
                             <View style={styles.catPillsRow}>
-                              {(
-                                [
-                                  'food',
-                                  'groceries',
-                                  'commute',
-                                  'bills',
-                                  'shopping',
-                                  'medical',
-                                  'other',
-                                ] as CategoryId[]
-                              ).map((cId) => {
-                                const c = CATEGORIES[cId];
-                                const isCatActive = item.categoryId === cId;
-                                return (
-                                  <TouchableOpacity
-                                    key={cId}
-                                    style={[
-                                      styles.catPill,
-                                      {
-                                        backgroundColor: isCatActive
-                                          ? c.color
-                                          : colors.surface,
-                                        borderColor: isCatActive
-                                          ? c.color
-                                          : colors.borderLight,
-                                      },
-                                    ]}
-                                    onPress={() => handleChangeCategory(item.id, cId)}
-                                    activeOpacity={0.7}
-                                  >
-                                    <Text
+                              {Object.values(getAllCategoriesMap(customCategories))
+                                .filter((c) => c.id !== 'income')
+                                .map((c) => {
+                                  const isCatActive = item.categoryId === c.id;
+                                  return (
+                                    <TouchableOpacity
+                                      key={c.id}
                                       style={[
-                                        styles.catPillText,
+                                        styles.catPill,
                                         {
-                                          color: isCatActive
-                                            ? '#FFFFFF'
-                                            : colors.textSecondary,
-                                          fontWeight: isCatActive ? '700' : '500',
+                                          backgroundColor: isCatActive
+                                            ? c.color
+                                            : colors.surface,
+                                          borderColor: isCatActive
+                                            ? c.color
+                                            : colors.borderLight,
                                         },
                                       ]}
+                                      onPress={() => handleChangeCategory(item.id, c.id)}
+                                      activeOpacity={0.7}
                                     >
-                                      {c.name}
-                                    </Text>
-                                  </TouchableOpacity>
-                                );
-                              })}
+                                      <Text
+                                        style={[
+                                          styles.catPillText,
+                                          {
+                                            color: isCatActive
+                                              ? '#FFFFFF'
+                                              : colors.textSecondary,
+                                            fontWeight: isCatActive ? '700' : '500',
+                                          },
+                                        ]}
+                                      >
+                                        {c.name}
+                                      </Text>
+                                    </TouchableOpacity>
+                                  );
+                                })}
+                              {onOpenAddCategory && (
+                                <TouchableOpacity
+                                  style={[
+                                    styles.catPill,
+                                    {
+                                      backgroundColor: colors.surface,
+                                      borderColor: colors.accent,
+                                      borderStyle: 'dashed',
+                                    },
+                                  ]}
+                                  onPress={onOpenAddCategory}
+                                  activeOpacity={0.7}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.catPillText,
+                                      { color: colors.accent, fontWeight: '600' },
+                                    ]}
+                                  >
+                                    + New
+                                  </Text>
+                                </TouchableOpacity>
+                              )}
                             </View>
                           )}
                         </View>

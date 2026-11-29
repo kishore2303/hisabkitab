@@ -10,8 +10,8 @@ import Svg, { Circle, G } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { CategoryId, Expense, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, CategoryId, Expense, UserSettings } from '../types/expense';
+import { getCategoryInfo } from '../constants/categories';
 import {
   formatCurrency,
   formatDateTime,
@@ -24,6 +24,7 @@ type InsightsPeriod = '7d' | 'month' | 'all';
 interface InsightsViewProps {
   expenses: Expense[];
   settings: UserSettings;
+  customCategories?: Category[];
   onEditExpense?: (expense: Expense) => void;
   theme?: 'dark' | 'light';
 }
@@ -44,6 +45,7 @@ interface CategorySlice {
 export const InsightsView: React.FC<InsightsViewProps> = ({
   expenses,
   settings,
+  customCategories = [],
   onEditExpense,
   theme = 'dark',
 }) => {
@@ -103,7 +105,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
     const sorted = Object.entries(grouped)
       .map(([catId, items]) => {
         const amount = items.reduce((sum, i) => sum + i.amount, 0);
-        const cat = CATEGORIES[catId] || CATEGORIES.other;
+        const cat = getCategoryInfo(catId, customCategories);
         return {
           catId: catId as CategoryId,
           name: cat.name,

@@ -12,8 +12,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
-import { CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
+import { getAllCategoriesMap } from '../constants/categories';
 import { formatDateTime } from '../utils/formatters';
 
 interface EditExpenseModalProps {
@@ -23,6 +23,8 @@ interface EditExpenseModalProps {
   onUpdate: (updatedExpense: Expense) => void;
   onDelete: (id: string) => void;
   settings: UserSettings;
+  customCategories?: Category[];
+  onOpenAddCategory?: () => void;
   theme?: 'dark' | 'light';
 }
 
@@ -33,6 +35,8 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
   onUpdate,
   onDelete,
   settings,
+  customCategories = [],
+  onOpenAddCategory,
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -197,7 +201,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.categoryScroll}
                 >
-                  {Object.values(CATEGORIES).map((cat) => {
+                  {Object.values(getAllCategoriesMap(customCategories)).map((cat) => {
                     const isSelected = selectedCategory === cat.id;
                     return (
                       <TouchableOpacity
@@ -232,6 +236,30 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                       </TouchableOpacity>
                     );
                   })}
+                  {onOpenAddCategory && (
+                    <TouchableOpacity
+                      style={[
+                        styles.catPill,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.accent,
+                          borderStyle: 'dashed',
+                        },
+                      ]}
+                      onPress={onOpenAddCategory}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="add" size={15} color={colors.accent} />
+                      <Text
+                        style={[
+                          styles.catPillText,
+                          { color: colors.accent, fontWeight: '600' },
+                        ]}
+                      >
+                        New
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </ScrollView>
               </View>
 

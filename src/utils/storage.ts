@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Expense, QuickChip, SavedImpulse, StreakData, TransactionType, UserSettings } from '../types/expense';
+import { Category, Expense, QuickChip, SavedImpulse, StreakData, TransactionType, UserSettings } from '../types/expense';
 import { DEFAULT_QUICK_CHIPS } from '../constants/categories';
 import { HABIT_OPTIONS } from '../constants/habits';
 
@@ -9,6 +9,7 @@ const CHIPS_KEY = '@hisabkitab_chips_v2';
 const STREAK_KEY = '@hisabkitab_streak_v2';
 const IMPULSES_KEY = '@hisabkitab_saved_impulses_v2';
 const ONBOARDING_KEY = '@hisabkitab_onboarding_completed_v2';
+const CUSTOM_CATEGORIES_KEY = '@hisabkitab_custom_categories_v1';
 
 // Legacy keys for cleanup migration
 const LEGACY_EXPENSES_KEY = '@paisa_expenses_v1';
@@ -317,4 +318,23 @@ export function exportExpensesToCsv(expenses: Expense[]): string {
   ]);
 
   return [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+}
+
+export async function loadCustomCategories(): Promise<Category[]> {
+  try {
+    const raw = await AsyncStorage.getItem(CUSTOM_CATEGORIES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCustomCategories(categories: Category[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(CUSTOM_CATEGORIES_KEY, JSON.stringify(categories));
+  } catch (err) {
+    console.warn('Failed to save custom categories', err);
+  }
 }

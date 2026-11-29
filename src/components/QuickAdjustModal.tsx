@@ -11,8 +11,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { QuickChip, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, QuickChip, UserSettings } from '../types/expense';
+import { getCategoryInfo } from '../constants/categories';
 import { formatCurrency } from '../utils/formatters';
 
 interface QuickAdjustModalProps {
@@ -26,6 +26,7 @@ interface QuickAdjustModalProps {
   ) => void;
   onOpenMarketRun?: () => void;
   settings: UserSettings;
+  customCategories?: Category[];
   theme?: 'dark' | 'light';
 }
 
@@ -36,6 +37,7 @@ export const QuickAdjustModal: React.FC<QuickAdjustModalProps> = ({
   onConfirm,
   onOpenMarketRun,
   settings,
+  customCategories = [],
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -60,7 +62,7 @@ export const QuickAdjustModal: React.FC<QuickAdjustModalProps> = ({
 
   if (!chip) return null;
 
-  const category = CATEGORIES[chip.categoryId] || CATEGORIES.other;
+  const category = getCategoryInfo(chip.categoryId, customCategories);
   const originalChipAmount = chip.amount;
   const currentTotal = Math.round(unitPrice * quantity);
   const isUnitPriceChanged = unitPrice > 0 && unitPrice !== originalChipAmount;

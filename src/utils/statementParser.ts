@@ -455,16 +455,11 @@ export function parseBankStatement(rawText: string): StatementAnalysis {
   let microUpiCount = 0;
   let largestExpense: { merchant: string; amount: number; categoryId: CategoryId } | undefined;
 
-  const categoryTotals: Record<CategoryId, { total: number; count: number }> = {
-    food: { total: 0, count: 0 },
-    groceries: { total: 0, count: 0 },
-    commute: { total: 0, count: 0 },
-    shopping: { total: 0, count: 0 },
-    bills: { total: 0, count: 0 },
-    medical: { total: 0, count: 0 },
-    fun: { total: 0, count: 0 },
-    income: { total: 0, count: 0 },
-    other: { total: 0, count: 0 },
+  const categoryTotals: Record<string, { total: number; count: number }> = {};
+  const addCatTotal = (catId: string, amt: number) => {
+    if (!categoryTotals[catId]) categoryTotals[catId] = { total: 0, count: 0 };
+    categoryTotals[catId].total += amt;
+    categoryTotals[catId].count++;
   };
 
   transactions.forEach((t) => {
@@ -481,13 +476,11 @@ export function parseBankStatement(rawText: string): StatementAnalysis {
         };
       }
 
-      categoryTotals[t.categoryId].total += t.amount;
-      categoryTotals[t.categoryId].count++;
+      addCatTotal(t.categoryId, t.amount);
     } else {
       totalCredits += t.amount;
       creditCount++;
-      categoryTotals['income'].total += t.amount;
-      categoryTotals['income'].count++;
+      addCatTotal('income', t.amount);
     }
   });
 
