@@ -1,4 +1,4 @@
-import pako from 'pako';
+import { inflate, inflateRaw } from 'pako';
 import { Platform } from 'react-native';
 import { extractTextFromImage } from './ocrService';
 
@@ -151,10 +151,10 @@ function decompressStreamBytes(
     streamBytes[j] = rawStream.charCodeAt(j);
   }
   try {
-    return uint8ToString(pako.inflate(streamBytes));
+    return uint8ToString(inflate(streamBytes));
   } catch (e1: any) {
     try {
-      return uint8ToString(pako.inflateRaw(streamBytes));
+      return uint8ToString(inflateRaw(streamBytes));
     } catch (e2: any) {
       if (onError) onError(e1?.message || e2?.message || 'inflate failed');
       return rawStream;
