@@ -46,7 +46,14 @@ import {
   generateChipsFromHabits,
   loadCustomCategories,
   saveCustomCategories,
+  loadMerchantRules,
+  saveMerchantRules,
 } from './src/utils/storage';
+import {
+  isSimilarTransaction,
+  MerchantRulesMap,
+  upsertMerchantRule,
+} from './src/utils/merchantMatcher';
 import {
   isSameDay,
   isCurrentWeek,
@@ -85,6 +92,7 @@ function AppContent() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [chips, setChips] = useState<QuickChip[]>([]);
   const [customCategories, setCustomCategories] = useState<Category[]>([]);
+  const [merchantRules, setMerchantRules] = useState<MerchantRulesMap>({});
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [filter, setFilter] = useState<TimeFilter>('today');
   const [activeTab, setActiveTab] = useState<'home' | 'insights' | 'activity'>('home');
@@ -153,6 +161,7 @@ function AppContent() {
       const loadedSettings = await loadSettings();
       const loadedChips = await loadQuickChips();
       const loadedCustomCategories = await loadCustomCategories();
+      const loadedMerchantRules = await loadMerchantRules();
       const loadedStreak = await loadStreak();
       const loadedImpulses = await loadSavedImpulses();
       const completedOnboarding = await hasCompletedOnboarding();
@@ -161,6 +170,7 @@ function AppContent() {
       setSettings(loadedSettings);
       setChips(loadedChips);
       setCustomCategories(loadedCustomCategories);
+      setMerchantRules(loadedMerchantRules);
       setStreak(loadedStreak);
       setSavedImpulses(loadedImpulses);
 
@@ -472,14 +482,58 @@ function AppContent() {
     triggerToast(`🔥 Streak saved! -${formatCurrency(amount, settings.currencySymbol)} petty fund logged.`);
   };
 
-  // Edit Expense Action
-  const handleUpdateExpense = async (updatedExpense: Expense) => {
-    const updated = expenses.map((e) =>
-      e.id === updatedExpense.id ? updatedExpense : e
-    );
+  // Edit Expense Action (with optional bulk sync to similar vendor transactions + learned rule)
+  const handleUpdateExpense = async (
+    updatedExpense: Expense,
+    applyToSimilar = false
+  ) => {
+    const originalExpense = expenses.find((e) => e.id === updatedExpense.id);
+    let syncedCount = 0;
+
+    const updated = expenses.map((e) => {
+      if (e.id === updatedExpense.id) return updatedExpense;
+      if (
+        applyToSimilar &&
+        originalExpense &&
+        isSimilarTransaction(originalExpense, e)
+      ) {
+        syncedCount += 1;
+        return {
+          ...e,
+          categoryId: updatedExpense.categoryId,
+          merchant: updatedExpense.merchant || e.merchant,
+        };
+      }
+      return e;
+    });
+
     setExpenses(updated);
     await saveExpenses(updated);
-    triggerToast('Record updated');
+
+    // Remember vendor -> category/label rule for future imports
+    const vendorKeys = [
+      originalExpense?.merchant,
+      originalExpense?.note,
+      updatedExpense.merchant,
+    ];
+    if (vendorKeys.some(Boolean)) {
+      const nextRules = upsertMerchantRule(
+        merchantRules,
+        vendorKeys,
+        updatedExpense.categoryId,
+        updatedExpense.merchant
+      );
+      setMerchantRules(nextRules);
+      await saveMerchantRules(nextRules);
+    }
+
+    if (syncedCount > 0) {
+      triggerToast(
+        `Updated ${syncedCount + 1} matching transactions & saved rule`
+      );
+    } else {
+      triggerToast('Record updated');
+    }
   };
 
   // Delete Expense
@@ -896,6 +950,20 @@ function AppContent() {
         onClearSharedFile={() => setPendingSharedFile(null)}
         settings={settings}
         customCategories={customCategories}
+        merchantRules={merchantRules}
+        onLearnMerchantRules={async (rulesToLearn) => {
+          let nextRules = merchantRules;
+          for (const r of rulesToLearn) {
+            nextRules = upsertMerchantRule(
+              nextRules,
+              r.vendorTexts,
+              r.categoryId,
+              r.merchantLabel
+            );
+          }
+          setMerchantRules(nextRules);
+          await saveMerchantRules(nextRules);
+        }}
         onOpenAddCategory={() => setShowAddCategory(true)}
         theme={settings.theme}
       />
@@ -921,6 +989,7 @@ function AppContent() {
       <EditExpenseModal
         visible={editingExpense !== null}
         expense={editingExpense}
+        allExpenses={expenses}
         onClose={() => setEditingExpense(null)}
         onUpdate={handleUpdateExpense}
         onDelete={handleDeleteExpense}

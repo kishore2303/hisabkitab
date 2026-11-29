@@ -40,6 +40,12 @@ import {
   StatementAnalysis,
   SAMPLE_STATEMENTS,
 } from '../utils/statementParser';
+import {
+  areVendorsSimilar,
+  findMatchingMerchantRule,
+  MerchantRulesMap,
+  normalizeVendorKey,
+} from '../utils/merchantMatcher';
 
 export interface IncomingSharePayload {
   uri?: string;
@@ -57,6 +63,10 @@ interface ScreenshotImportModalProps {
   onClearSharedFile?: () => void;
   settings: UserSettings;
   customCategories?: Category[];
+  merchantRules?: MerchantRulesMap;
+  onLearnMerchantRules?: (
+    rulesToLearn: { vendorTexts: string[]; categoryId: CategoryId; merchantLabel?: string }[]
+  ) => void;
   onOpenAddCategory?: () => void;
   theme?: 'dark' | 'light';
 }
@@ -73,6 +83,8 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   onClearSharedFile,
   settings,
   customCategories = [],
+  merchantRules = {},
+  onLearnMerchantRules,
   onOpenAddCategory,
   theme = 'dark',
 }) => {
@@ -149,11 +161,24 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     onClose();
   };
 
+  const applySavedRules = (items: ParsedHistoryItem[]): ParsedHistoryItem[] => {
+    if (!merchantRules || Object.keys(merchantRules).length === 0) return items;
+    return items.map((item) => {
+      const rule = findMatchingMerchantRule(item.merchant, merchantRules);
+      if (!rule) return item;
+      return {
+        ...item,
+        categoryId: rule.categoryId,
+        merchant: rule.merchantLabel || item.merchant,
+      };
+    });
+  };
+
   // Process raw text through UPI history parser (Screenshots)
   const processScreenshotText = (text: string) => {
     setRawOcrText(text);
     const rawItems = parseUpiHistoryText(text);
-    const items = markDuplicatesAgainstExisting(rawItems, existingExpenses);
+    const items = applySavedRules(markDuplicatesAgainstExisting(rawItems, existingExpenses));
     setParsedItems(items);
     setStatementAnalysis(null);
 
@@ -173,13 +198,14 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setStatementAnalysis(analysis);
 
     if (analysis.transactions.length > 0) {
-      const items = markDuplicatesAgainstExisting(analysis.transactions, existingExpenses);
+      const items = applySavedRules(
+        markDuplicatesAgainstExisting(analysis.transactions, existingExpenses)
+      );
       setParsedItems(items);
     } else {
       // Fallback to UPI history parser
-      const fallbackItems = markDuplicatesAgainstExisting(
-        parseUpiHistoryText(text),
-        existingExpenses
+      const fallbackItems = applySavedRules(
+        markDuplicatesAgainstExisting(parseUpiHistoryText(text), existingExpenses)
       );
       setParsedItems(fallbackItems);
       if (fallbackItems.length === 0) {
@@ -445,27 +471,47 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setEditingMerchant(newItem.merchant);
   };
 
-  // Change category of an item
+  // Change category of an item (and sync similar vendors in the same batch)
   const handleChangeCategory = (id: string, newCat: CategoryId) => {
-    setParsedItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, categoryId: newCat } : item))
-    );
+    setParsedItems((prev) => {
+      const target = prev.find((i) => i.id === id);
+      if (!target) return prev;
+      return prev.map((item) => {
+        if (item.id === id) return { ...item, categoryId: newCat };
+        if (item.type === target.type && areVendorsSimilar(target.merchant, item.merchant)) {
+          return { ...item, categoryId: newCat };
+        }
+        return item;
+      });
+    });
   };
 
-  // Edit merchant name
+  // Edit merchant name (and sync exact normalized vendor in the same batch)
   const handleStartEditMerchant = (item: ParsedHistoryItem) => {
     setEditingId(item.id);
     setEditingMerchant(item.merchant);
   };
 
   const handleSaveEditMerchant = (id: string) => {
-    setParsedItems((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? { ...item, merchant: editingMerchant.trim() || item.merchant }
-          : item
-      )
-    );
+    const nextName = editingMerchant.trim();
+    if (nextName) {
+      setParsedItems((prev) => {
+        const target = prev.find((i) => i.id === id);
+        if (!target) return prev;
+        const oldKey = normalizeVendorKey(target.merchant);
+        return prev.map((item) => {
+          if (item.id === id) return { ...item, merchant: nextName };
+          if (
+            oldKey &&
+            item.type === target.type &&
+            normalizeVendorKey(item.merchant) === oldKey
+          ) {
+            return { ...item, merchant: nextName };
+          }
+          return item;
+        });
+      });
+    }
     setEditingId(null);
   };
 
@@ -532,6 +578,19 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       ),
       isMicroUpi: item.isMicroUpi,
     }));
+
+    if (onLearnMerchantRules) {
+      const rulesToLearn = selectedItems
+        .filter((item) => item.merchant && item.categoryId !== 'other')
+        .map((item) => ({
+          vendorTexts: [item.merchant],
+          categoryId: item.categoryId,
+          merchantLabel: item.merchant,
+        }));
+      if (rulesToLearn.length > 0) {
+        onLearnMerchantRules(rulesToLearn);
+      }
+    }
 
     onConfirmBatch(newExpenses);
     handleModalClose();
