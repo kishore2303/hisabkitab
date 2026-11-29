@@ -9,8 +9,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
-import { CategoryId, Expense, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, CategoryId, Expense, UserSettings } from '../types/expense';
+import { CATEGORIES, getCategoryInfo } from '../constants/categories';
 import { formatCurrency, formatDateTime } from '../utils/formatters';
 
 interface ExpenseListProps {
@@ -19,10 +19,11 @@ interface ExpenseListProps {
   onEditExpense: (expense: Expense) => void;
   onOpenQuickAdd: () => void;
   settings: UserSettings;
+  customCategories?: Category[];
   theme?: 'dark' | 'light';
 }
 
-type TypeFilterTab = 'all' | 'expense' | 'income';
+type TypeFilterTab = 'all' | 'expense' | 'micro' | 'income';
 
 export const ExpenseList: React.FC<ExpenseListProps> = ({
   expenses,
@@ -30,6 +31,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   onEditExpense,
   onOpenQuickAdd,
   settings,
+  customCategories = [],
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -40,6 +42,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     return expenses.filter((item) => {
       // Type filter
       if (typeTab === 'expense' && item.type === 'income') return false;
+      if (typeTab === 'micro' && (item.type === 'income' || item.amount > 100)) return false;
       if (typeTab === 'income' && item.type !== 'income') return false;
 
       if (!searchQuery.trim()) return true;
@@ -47,16 +50,20 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
       const q = searchQuery.toLowerCase();
       const matchMerchant = (item.merchant || '').toLowerCase().includes(q);
       const matchNote = (item.note || '').toLowerCase().includes(q);
-      const matchCategory = (CATEGORIES[item.categoryId]?.name || '')
-        .toLowerCase()
+      const matchCategory = getCategoryInfo(item.categoryId, customCategories)
+        .name.toLowerCase()
         .includes(q);
 
       return matchMerchant || matchNote || matchCategory;
     });
-  }, [expenses, searchQuery, typeTab]);
+  }, [expenses, searchQuery, typeTab, customCategories]);
 
   const expenseCount = useMemo(
     () => expenses.filter((e) => e.type !== 'income').length,
+    [expenses]
+  );
+  const microCount = useMemo(
+    () => expenses.filter((e) => e.type !== 'income' && e.amount <= 100).length,
     [expenses]
   );
   const incomeCount = useMemo(
@@ -122,6 +129,24 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               ]}
             >
               Spent ({expenseCount})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.typeFilterPill,
+              typeTab === 'micro' && { backgroundColor: colors.warning },
+            ]}
+            onPress={() => setTypeTab('micro')}
+          >
+            <Text
+              style={[
+                styles.typeFilterText,
+                { color: typeTab === 'micro' ? '#FFFFFF' : colors.warning },
+                typeTab === 'micro' && { fontWeight: '700' },
+              ]}
+            >
+              ≤₹100 ({microCount})
             </Text>
           </TouchableOpacity>
 
@@ -216,7 +241,9 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
         /* List of Expenses */
         filtered.map((item) => {
           const isIncome = item.type === 'income';
-          const cat = CATEGORIES[item.categoryId] || (isIncome ? CATEGORIES.income : CATEGORIES.other);
+          const cat = isIncome && item.categoryId === 'income'
+            ? CATEGORIES.income
+            : getCategoryInfo(item.categoryId, customCategories);
           const isMicro = !isIncome && item.amount <= 100;
           const displayName =
             item.merchant || item.note || (isIncome ? 'Credit / Income' : cat.name);

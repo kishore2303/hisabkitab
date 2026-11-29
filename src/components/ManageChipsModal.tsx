@@ -12,8 +12,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
-import { CategoryId, QuickChip, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, CategoryId, QuickChip, UserSettings } from '../types/expense';
+import { getAllCategoriesMap, getCategoryInfo } from '../constants/categories';
 
 interface ManageChipsModalProps {
   visible: boolean;
@@ -21,6 +21,7 @@ interface ManageChipsModalProps {
   chips: QuickChip[];
   onSaveChips: (chips: QuickChip[]) => void;
   settings: UserSettings;
+  customCategories?: Category[];
   theme?: 'dark' | 'light';
 }
 
@@ -41,6 +42,7 @@ export const ManageChipsModal: React.FC<ManageChipsModalProps> = ({
   chips,
   onSaveChips,
   settings,
+  customCategories = [],
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -60,7 +62,7 @@ export const ManageChipsModal: React.FC<ManageChipsModalProps> = ({
       label: newLabel.trim(),
       amount: parsedAmount,
       categoryId: selectedCategory,
-      icon: CATEGORIES[selectedCategory]?.icon || 'flash',
+      icon: getCategoryInfo(selectedCategory, customCategories).icon || 'flash',
     };
 
     onSaveChips([...chips, newChip]);
@@ -126,7 +128,7 @@ export const ManageChipsModal: React.FC<ManageChipsModalProps> = ({
 
               <View style={styles.chipsGrid}>
                 {chips.map((chip) => {
-                  const cat = CATEGORIES[chip.categoryId] || CATEGORIES.other;
+                  const cat = getCategoryInfo(chip.categoryId, customCategories);
                   return (
                     <View
                       key={chip.id}
@@ -224,7 +226,7 @@ export const ManageChipsModal: React.FC<ManageChipsModalProps> = ({
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.categoryScroll}
                 >
-                  {Object.values(CATEGORIES).map((cat) => {
+                  {Object.values(getAllCategoriesMap(customCategories)).map((cat) => {
                     const isSelected = selectedCategory === cat.id;
                     return (
                       <TouchableOpacity

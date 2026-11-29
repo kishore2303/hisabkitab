@@ -13,9 +13,9 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
 import { THEME } from '../constants/theme';
-import { CategoryId, TransactionType, UserSettings } from '../types/expense';
+import { Category, CategoryId, TransactionType, UserSettings } from '../types/expense';
 import { parseIndianFinancialSms, ParsedSmsResult } from '../utils/smsParser';
-import { CATEGORIES } from '../constants/categories';
+import { getAllCategoriesMap } from '../constants/categories';
 import { formatCurrency } from '../utils/formatters';
 
 interface SmartPasteModalProps {
@@ -30,6 +30,7 @@ interface SmartPasteModalProps {
   ) => void;
   onOpenScreenshotScan?: () => void;
   settings: UserSettings;
+  customCategories?: Category[];
   theme?: 'dark' | 'light';
 }
 
@@ -58,6 +59,7 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
   onConfirm,
   onOpenScreenshotScan,
   settings,
+  customCategories = [],
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -318,7 +320,7 @@ export const SmartPasteModal: React.FC<SmartPasteModalProps> = ({
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.categoryScroll}
                 >
-                  {Object.values(CATEGORIES).map((cat) => {
+                  {Object.values(getAllCategoriesMap(customCategories)).map((cat) => {
                     const isSelected = selectedCat === cat.id;
                     return (
                       <TouchableOpacity

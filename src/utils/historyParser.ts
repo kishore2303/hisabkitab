@@ -208,6 +208,13 @@ const CATEGORY_KEYWORDS: { category: CategoryId; keywords: string[] }[] = [
     keywords: ['refund', 'cashback', 'reward', 'received from', 'salary', 'dividend'],
   },
   {
+    category: 'investment',
+    keywords: [
+      'gold purchased', 'digital gold', 'mutual fund', 'zerodha', 'groww',
+      'kuvera', 'coin', 'nps', 'ppf', 'fixed deposit', 'fd ',
+    ],
+  },
+  {
     category: 'medical',
     keywords: [
       'pharma', 'medical', 'meds', 'chemist', 'apollo', '1mg', 'netmeds',
@@ -270,15 +277,20 @@ const CATEGORY_KEYWORDS: { category: CategoryId; keywords: string[] }[] = [
 ];
 
 /**
- * Infer the expense category from merchant / description keywords
+ * Infer the expense category from merchant / description keywords.
+ * Uncategorized spends <= 100 are bucketed under 'micro_upi' instead of 'other'.
  */
-export function inferCategoryFromMerchant(merchant: string): CategoryId {
+export function inferCategoryFromMerchant(merchant: string, amount?: number): CategoryId {
   const m = merchant.toLowerCase();
 
   for (const group of CATEGORY_KEYWORDS) {
     if (group.keywords.some((kw) => m.includes(kw))) {
       return group.category;
     }
+  }
+
+  if (amount !== undefined && amount > 0 && amount <= 100) {
+    return 'micro_upi';
   }
 
   return 'other';
@@ -540,7 +552,7 @@ export function parseUpiHistoryText(rawText: string): ParsedHistoryItem[] {
       }
     }
 
-    const catId = txnType === 'income' ? 'income' : inferCategoryFromMerchant(candidateMerchant);
+    const catId = txnType === 'income' ? 'income' : inferCategoryFromMerchant(candidateMerchant, amount);
 
     items.push({
       id: `history-item-${Date.now()}-${items.length}-${Math.random().toString(36).substr(2, 4)}`,

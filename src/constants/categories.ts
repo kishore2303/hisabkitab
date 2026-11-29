@@ -43,6 +43,18 @@ export const CATEGORIES: Record<string, Category> = {
     icon: 'film',
     color: '#06B6D4', // Cyan
   },
+  investment: {
+    id: 'investment',
+    name: 'Investments & Gold',
+    icon: 'trending-up',
+    color: '#6366F1', // Indigo
+  },
+  micro_upi: {
+    id: 'micro_upi',
+    name: 'Micro-UPI (≤₹100)',
+    icon: 'flash',
+    color: '#F97316', // Orange
+  },
   income: {
     id: 'income',
     name: 'Refund / Inflow',
@@ -56,6 +68,26 @@ export const CATEGORIES: Record<string, Category> = {
     color: '#64748B', // Slate
   },
 };
+
+export function getAllCategoriesMap(
+  customCategories: Category[] = []
+): Record<string, Category> {
+  if (!customCategories || customCategories.length === 0) return CATEGORIES;
+  const merged: Record<string, Category> = { ...CATEGORIES };
+  customCategories.forEach((c) => {
+    merged[c.id] = c;
+  });
+  return merged;
+}
+
+export function getCategoryInfo(
+  categoryId: string,
+  customCategories: Category[] = []
+): Category {
+  const custom = customCategories.find((c) => c.id === categoryId);
+  if (custom) return custom;
+  return CATEGORIES[categoryId] || CATEGORIES.other;
+}
 
 export const DEFAULT_QUICK_CHIPS: QuickChip[] = [
   {

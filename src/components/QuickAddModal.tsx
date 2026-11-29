@@ -12,14 +12,16 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { CategoryId, TransactionType, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, CategoryId, TransactionType, UserSettings } from '../types/expense';
+import { getAllCategoriesMap } from '../constants/categories';
 
 interface QuickAddModalProps {
   visible: boolean;
   onClose: () => void;
   onSave: (amount: number, categoryId: CategoryId, note: string, type: TransactionType) => void;
   settings: UserSettings;
+  customCategories?: Category[];
+  onOpenAddCategory?: () => void;
   theme?: 'dark' | 'light';
 }
 
@@ -28,6 +30,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   onClose,
   onSave,
   settings,
+  customCategories = [],
+  onOpenAddCategory,
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -202,7 +206,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.categoryScroll}
               >
-                {Object.values(CATEGORIES).map((cat) => {
+                {Object.values(getAllCategoriesMap(customCategories)).map((cat) => {
                   const isSelected = selectedCategory === cat.id;
                   return (
                     <TouchableOpacity
@@ -241,6 +245,33 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                     </TouchableOpacity>
                   );
                 })}
+                {onOpenAddCategory && (
+                  <TouchableOpacity
+                    style={[
+                      styles.catPill,
+                      {
+                        backgroundColor: colors.surfaceElevated,
+                        borderColor: colors.accent,
+                        borderStyle: 'dashed',
+                      },
+                    ]}
+                    onPress={() => {
+                      triggerHaptic();
+                      onOpenAddCategory();
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="add" size={15} color={colors.accent} />
+                    <Text
+                      style={[
+                        styles.catPillText,
+                        { color: colors.accent, fontWeight: '600' },
+                      ]}
+                    >
+                      New
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </ScrollView>
             </View>
 

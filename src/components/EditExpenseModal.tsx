@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -12,27 +12,34 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
-import { CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
+import { getAllCategoriesMap } from '../constants/categories';
 import { formatDateTime } from '../utils/formatters';
+import { findSimilarExpenses } from '../utils/merchantMatcher';
 
 interface EditExpenseModalProps {
   expense: Expense | null;
+  allExpenses?: Expense[];
   visible: boolean;
   onClose: () => void;
-  onUpdate: (updatedExpense: Expense) => void;
+  onUpdate: (updatedExpense: Expense, applyToSimilar?: boolean) => void;
   onDelete: (id: string) => void;
   settings: UserSettings;
+  customCategories?: Category[];
+  onOpenAddCategory?: () => void;
   theme?: 'dark' | 'light';
 }
 
 export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
   expense,
+  allExpenses = [],
   visible,
   onClose,
   onUpdate,
   onDelete,
   settings,
+  customCategories = [],
+  onOpenAddCategory,
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -41,6 +48,12 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>('food');
   const [note, setNote] = useState('');
   const [merchant, setMerchant] = useState('');
+  const [applyToSimilar, setApplyToSimilar] = useState(true);
+
+  const similarMatches = useMemo(() => {
+    if (!expense || allExpenses.length === 0) return [];
+    return findSimilarExpenses(expense, allExpenses);
+  }, [expense, allExpenses]);
 
   useEffect(() => {
     if (expense) {
@@ -49,6 +62,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
       setSelectedCategory(expense.categoryId);
       setNote(expense.note || '');
       setMerchant(expense.merchant || '');
+      setApplyToSimilar(true);
     }
   }, [expense]);
 
@@ -61,15 +75,18 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
       return;
     }
 
-    onUpdate({
-      ...expense,
-      type: txnType,
-      amount: parsedAmount,
-      categoryId: selectedCategory,
-      note: note.trim(),
-      merchant: merchant.trim() || undefined,
-      isMicroUpi: txnType === 'expense' && parsedAmount <= 100,
-    });
+    onUpdate(
+      {
+        ...expense,
+        type: txnType,
+        amount: parsedAmount,
+        categoryId: selectedCategory,
+        note: note.trim(),
+        merchant: merchant.trim() || undefined,
+        isMicroUpi: txnType === 'expense' && parsedAmount <= 100,
+      },
+      similarMatches.length > 0 && applyToSimilar
+    );
     onClose();
   };
 
@@ -197,7 +214,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.categoryScroll}
                 >
-                  {Object.values(CATEGORIES).map((cat) => {
+                  {Object.values(getAllCategoriesMap(customCategories)).map((cat) => {
                     const isSelected = selectedCategory === cat.id;
                     return (
                       <TouchableOpacity
@@ -232,6 +249,30 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                       </TouchableOpacity>
                     );
                   })}
+                  {onOpenAddCategory && (
+                    <TouchableOpacity
+                      style={[
+                        styles.catPill,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.accent,
+                          borderStyle: 'dashed',
+                        },
+                      ]}
+                      onPress={onOpenAddCategory}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="add" size={15} color={colors.accent} />
+                      <Text
+                        style={[
+                          styles.catPillText,
+                          { color: colors.accent, fontWeight: '600' },
+                        ]}
+                      >
+                        New
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </ScrollView>
               </View>
 
@@ -275,6 +316,38 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   placeholderTextColor={colors.textMuted}
                 />
               </View>
+
+              {/* Similar Transactions Sync Toggle */}
+              {similarMatches.length > 0 && (
+                <TouchableOpacity
+                  style={[
+                    styles.similarBanner,
+                    {
+                      backgroundColor: applyToSimilar
+                        ? colors.accentLight
+                        : colors.surfaceElevated,
+                      borderColor: applyToSimilar ? colors.accent : colors.border,
+                    },
+                  ]}
+                  onPress={() => setApplyToSimilar((prev) => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons
+                    name={applyToSimilar ? 'checkbox' : 'square-outline'}
+                    size={20}
+                    color={applyToSimilar ? colors.accent : colors.textMuted}
+                  />
+                  <View style={styles.similarTextWrap}>
+                    <Text style={[styles.similarTitle, { color: colors.textPrimary }]}>
+                      Apply label & category to {similarMatches.length} similar{' '}
+                      {similarMatches.length === 1 ? 'transaction' : 'transactions'}
+                    </Text>
+                    <Text style={[styles.similarSub, { color: colors.textSecondary }]}>
+                      Also remembers this vendor for future imports
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              )}
 
               {/* Action Buttons */}
               <View style={styles.buttonRow}>
@@ -436,5 +509,25 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  similarBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  similarTextWrap: {
+    flex: 1,
+  },
+  similarTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  similarSub: {
+    fontSize: 11,
+    marginTop: 2,
   },
 });

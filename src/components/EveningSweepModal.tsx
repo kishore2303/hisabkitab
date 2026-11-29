@@ -12,8 +12,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { CategoryId, QuickChip, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, CategoryId, QuickChip, UserSettings } from '../types/expense';
+import { getCategoryInfo } from '../constants/categories';
 import { formatCurrency } from '../utils/formatters';
 
 interface SweepItem {
@@ -31,6 +31,7 @@ interface EveningSweepModalProps {
   quickChips: QuickChip[];
   onConfirmSweep: (items: { label: string; amount: number; categoryId: CategoryId }[]) => void;
   settings: UserSettings;
+  customCategories?: Category[];
   theme?: 'dark' | 'light';
 }
 
@@ -40,6 +41,7 @@ export const EveningSweepModal: React.FC<EveningSweepModalProps> = ({
   quickChips,
   onConfirmSweep,
   settings,
+  customCategories = [],
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -204,7 +206,7 @@ export const EveningSweepModal: React.FC<EveningSweepModalProps> = ({
               {/* Items Checklist Grid */}
               <View style={styles.grid}>
                 {items.map((it) => {
-                  const cat = CATEGORIES[it.categoryId] || CATEGORIES.other;
+                  const cat = getCategoryInfo(it.categoryId, customCategories);
                   return (
                     <TouchableOpacity
                       key={it.id}

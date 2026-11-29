@@ -1,6 +1,6 @@
 export type TransactionType = 'expense' | 'income';
 
-export type CategoryId =
+export type BuiltInCategoryId =
   | 'food'
   | 'commute'
   | 'groceries'
@@ -8,8 +8,12 @@ export type CategoryId =
   | 'shopping'
   | 'medical'
   | 'fun'
+  | 'investment'
+  | 'micro_upi'
   | 'income'
   | 'other';
+
+export type CategoryId = BuiltInCategoryId | (string & {});
 
 export type HabitProfileId =
   | 'street_upi'

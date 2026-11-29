@@ -9,8 +9,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
-import { QuickChip, UserSettings } from '../types/expense';
-import { CATEGORIES } from '../constants/categories';
+import { Category, QuickChip, UserSettings } from '../types/expense';
+import { getCategoryInfo } from '../constants/categories';
 import { formatCurrency } from '../utils/formatters';
 
 interface QuickDialBarProps {
@@ -21,6 +21,7 @@ interface QuickDialBarProps {
   onOpenMarketRun?: () => void;
   onOpenScreenshotScan?: () => void;
   settings: UserSettings;
+  customCategories?: Category[];
   theme?: 'dark' | 'light';
 }
 
@@ -32,6 +33,7 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
   onOpenMarketRun,
   onOpenScreenshotScan,
   settings,
+  customCategories = [],
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -64,15 +66,6 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
         </View>
 
         <View style={styles.actionsRow}>
-          {onOpenScreenshotScan && (
-            <TouchableOpacity onPress={onOpenScreenshotScan} style={styles.editAction} activeOpacity={0.7}>
-              <Ionicons name="document-text-outline" size={13} color={colors.accent} />
-              <Text style={[styles.actionText, { color: colors.accent, fontWeight: '700' }]}>
-                Import
-              </Text>
-            </TouchableOpacity>
-          )}
-
           {onOpenMarketRun && (
             <TouchableOpacity onPress={onOpenMarketRun} style={styles.editAction} activeOpacity={0.7}>
               <Ionicons name="cart-outline" size={13} color={colors.safe} />
@@ -100,7 +93,7 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
       {/* PROMINENT 2x2 GRID FOR TOP 4 HABITS */}
       <View style={styles.gridContainer}>
         {top4Chips.map((chip) => {
-          const category = CATEGORIES[chip.categoryId] || CATEGORIES.other;
+          const category = getCategoryInfo(chip.categoryId, customCategories);
           return (
             <TouchableOpacity
               key={chip.id}
@@ -161,7 +154,7 @@ export const QuickDialBar: React.FC<QuickDialBarProps> = ({
           contentContainerStyle={styles.secondaryList}
         >
           {secondaryChips.map((chip) => {
-            const category = CATEGORIES[chip.categoryId] || CATEGORIES.other;
+            const category = getCategoryInfo(chip.categoryId, customCategories);
             return (
               <TouchableOpacity
                 key={chip.id}
