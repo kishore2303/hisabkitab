@@ -15,11 +15,37 @@ import { getCategoryInfo } from '../constants/categories';
 import {
   formatCurrency,
   formatDateTime,
-  isCurrentMonth,
 } from '../utils/formatters';
 import { WeeklyTrendChart } from './WeeklyTrendChart';
 
 type InsightsPeriod = '7d' | 'month' | 'all';
+
+interface YearMonth {
+  year: number;
+  month: number; // 0-indexed (0 = Jan, 11 = Dec)
+}
+
+const SHORT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+function getPrevYearMonth(ym: YearMonth): YearMonth {
+  return ym.month === 0
+    ? { year: ym.year - 1, month: 11 }
+    : { year: ym.year, month: ym.month - 1 };
+}
+
+function getNextYearMonth(ym: YearMonth): YearMonth {
+  return ym.month === 11
+    ? { year: ym.year + 1, month: 0 }
+    : { year: ym.year, month: ym.month + 1 };
+}
+
+function isInYearMonth(timestamp: number, ym: YearMonth): boolean {
+  const d = new Date(timestamp);
+  return d.getFullYear() === ym.year && d.getMonth() === ym.month;
+}
 
 interface InsightsViewProps {
   expenses: Expense[];
@@ -53,16 +79,67 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   const [period, setPeriod] = useState<InsightsPeriod>('month');
   const [selectedCatId, setSelectedCatId] = useState<CategoryId | null>(null);
 
-  // Filter expenses by selected period
+  const nowDate = new Date();
+  const currentYearMonth: YearMonth = {
+    year: nowDate.getFullYear(),
+    month: nowDate.getMonth(),
+  };
+  const [selectedMonth, setSelectedMonth] = useState<YearMonth>(currentYearMonth);
+
+  const isCurrentSelectedMonth =
+    selectedMonth.year === currentYearMonth.year &&
+    selectedMonth.month === currentYearMonth.month;
+
+  // Quick-jump month pills for months that have transactions + current month
+  const availableMonths = useMemo(() => {
+    const map = new Map<string, YearMonth>();
+    const addYm = (ym: YearMonth) => {
+      map.set(`${ym.year}-${ym.month}`, ym);
+    };
+    addYm(currentYearMonth);
+    expenses.forEach((e) => {
+      const d = new Date(e.timestamp);
+      addYm({ year: d.getFullYear(), month: d.getMonth() });
+    });
+    return Array.from(map.values())
+      .sort((a, b) => (a.year !== b.year ? a.year - b.year : a.month - b.month))
+      .slice(-6); // keep up to last 6 active months uncluttered
+  }, [expenses]);
+
+  const prevMonth = useMemo(() => getPrevYearMonth(selectedMonth), [selectedMonth]);
+
+  // Filter expenses by selected period (and selectedMonth when period === 'month')
   const filteredExpenses = useMemo(() => {
     const now = Date.now();
     const sevenDaysAgo = now - 7 * 86_400_000;
     return expenses.filter((e) => {
       if (period === '7d') return e.timestamp >= sevenDaysAgo;
-      if (period === 'month') return isCurrentMonth(e.timestamp);
+      if (period === 'month') return isInYearMonth(e.timestamp, selectedMonth);
       return true;
     });
-  }, [expenses, period]);
+  }, [expenses, period, selectedMonth]);
+
+  // Previous month expenses for Month-over-Month comparison
+  const prevMonthExpenseItems = useMemo(() => {
+    if (period !== 'month') return [];
+    return expenses.filter(
+      (e) => e.type !== 'income' && isInYearMonth(e.timestamp, prevMonth)
+    );
+  }, [expenses, period, prevMonth]);
+
+  const prevMonthTotalSpent = useMemo(
+    () => prevMonthExpenseItems.reduce((sum, e) => sum + e.amount, 0),
+    [prevMonthExpenseItems]
+  );
+
+  const prevMonthCategoryTotals = useMemo(() => {
+    const totals: Record<string, number> = {};
+    prevMonthExpenseItems.forEach((e) => {
+      const key = e.categoryId || 'other';
+      totals[key] = (totals[key] || 0) + e.amount;
+    });
+    return totals;
+  }, [prevMonthExpenseItems]);
 
   const expenseItems = useMemo(
     () => filteredExpenses.filter((e) => e.type !== 'income'),
@@ -170,7 +247,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
         {(
           [
             { id: '7d', label: 'Last 7 Days' },
-            { id: 'month', label: 'This Month' },
+            { id: 'month', label: 'Monthly' },
             { id: 'all', label: 'All Time' },
           ] as { id: InsightsPeriod; label: string }[]
         ).map((p) => {
@@ -200,6 +277,157 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
           );
         })}
       </View>
+
+      {/* Month Stepper & Month-over-Month Comparison */}
+      {period === 'month' && (
+        <View style={styles.monthSection}>
+          <View
+            style={[
+              styles.monthStepperCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <TouchableOpacity
+              style={[styles.monthArrowBtn, { backgroundColor: colors.surfaceElevated }]}
+              onPress={() => {
+                setSelectedMonth((m) => getPrevYearMonth(m));
+                setSelectedCatId(null);
+              }}
+              activeOpacity={0.7}
+              accessibilityLabel="Previous month"
+            >
+              <Ionicons name="chevron-back" size={16} color={colors.textPrimary} />
+            </TouchableOpacity>
+
+            <View style={styles.monthCenter}>
+              <Text style={[styles.monthTitle, { color: colors.textPrimary }]}>
+                {SHORT_MONTHS[selectedMonth.month]} {selectedMonth.year}
+              </Text>
+              {prevMonthTotalSpent > 0 ? (
+                (() => {
+                  const diff = totalSpent - prevMonthTotalSpent;
+                  const pct = Math.round(
+                    (Math.abs(diff) / prevMonthTotalSpent) * 100
+                  );
+                  const prevLabel = SHORT_MONTHS[prevMonth.month];
+                  const isDown = diff < 0;
+                  const isSame = diff === 0;
+                  return (
+                    <View
+                      style={[
+                        styles.momBadge,
+                        {
+                          backgroundColor: isSame
+                            ? colors.surfaceElevated
+                            : isDown
+                            ? colors.accentLight
+                            : colors.dangerLight,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name={
+                          isSame
+                            ? 'remove-outline'
+                            : isDown
+                            ? 'trending-down'
+                            : 'trending-up'
+                        }
+                        size={12}
+                        color={
+                          isSame
+                            ? colors.textSecondary
+                            : isDown
+                            ? colors.accent
+                            : colors.danger
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.momBadgeText,
+                          {
+                            color: isSame
+                              ? colors.textSecondary
+                              : isDown
+                              ? colors.accent
+                              : colors.danger,
+                          },
+                        ]}
+                      >
+                        {isSame
+                          ? `Same as ${prevLabel}`
+                          : `${pct}% ${isDown ? 'less' : 'more'} vs ${prevLabel}`}
+                      </Text>
+                    </View>
+                  );
+                })()
+              ) : (
+                <Text style={[styles.momEmptyText, { color: colors.textMuted }]}>
+                  No {SHORT_MONTHS[prevMonth.month]} data to compare
+                </Text>
+              )}
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.monthArrowBtn,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  opacity: isCurrentSelectedMonth ? 0.35 : 1,
+                },
+              ]}
+              disabled={isCurrentSelectedMonth}
+              onPress={() => {
+                setSelectedMonth((m) => getNextYearMonth(m));
+                setSelectedCatId(null);
+              }}
+              activeOpacity={0.7}
+              accessibilityLabel="Next month"
+            >
+              <Ionicons name="chevron-forward" size={16} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
+
+          {availableMonths.length > 1 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.monthChipsScroll}
+            >
+              {availableMonths.map((ym) => {
+                const isSelected =
+                  ym.year === selectedMonth.year && ym.month === selectedMonth.month;
+                return (
+                  <TouchableOpacity
+                    key={`${ym.year}-${ym.month}`}
+                    style={[
+                      styles.monthChip,
+                      {
+                        backgroundColor: isSelected ? colors.accent : colors.surface,
+                        borderColor: isSelected ? colors.accent : colors.border,
+                      },
+                    ]}
+                    onPress={() => {
+                      setSelectedMonth(ym);
+                      setSelectedCatId(null);
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.monthChipText,
+                        { color: isSelected ? '#FFFFFF' : colors.textSecondary },
+                      ]}
+                    >
+                      {SHORT_MONTHS[ym.month]} {String(ym.year).slice(-2)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+        </View>
+      )}
 
       {/* Interactive Category Donut Chart Card */}
       <View
@@ -354,6 +582,15 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                         <Text style={[styles.catMeta, { color: colors.textMuted }]}>
                           {slice.count} {slice.count === 1 ? 'spend' : 'spends'} •{' '}
                           {slice.percent}%
+                          {period === 'month' && prevMonthTotalSpent > 0 && (() => {
+                            const prevAmt = prevMonthCategoryTotals[slice.catId] || 0;
+                            const diff = slice.amount - prevAmt;
+                            const prevLabel = SHORT_MONTHS[prevMonth.month];
+                            if (prevAmt === 0) return ` • New vs ${prevLabel}`;
+                            if (diff === 0) return ` • Same as ${prevLabel}`;
+                            const sign = diff > 0 ? '+' : '-';
+                            return ` • ${sign}${formatCurrency(Math.abs(diff), settings.currencySymbol)} vs ${prevLabel}`;
+                          })()}
                         </Text>
                       </View>
                     </View>
@@ -541,6 +778,64 @@ const styles = StyleSheet.create({
   },
   periodText: {
     fontSize: 12,
+    fontWeight: '700',
+  },
+  monthSection: {
+    gap: 8,
+  },
+  monthStepperCard: {
+    marginHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  monthArrowBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthCenter: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  monthTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  momBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  momBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  momEmptyText: {
+    fontSize: 11,
+  },
+  monthChipsScroll: {
+    paddingHorizontal: 16,
+    gap: 6,
+  },
+  monthChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  monthChipText: {
+    fontSize: 11,
     fontWeight: '700',
   },
   card: {
