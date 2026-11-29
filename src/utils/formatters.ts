@@ -113,19 +113,21 @@ function applyTimeString(date: Date, timeStr?: string): void {
 /**
  * Parses extracted UPI / bank statement date strings into accurate Unix timestamps (ms).
  * Handles Indian DD/MM/YY(YY), named months ("Nov 21, 2026 03:22 pm", "14 Nov"),
- * and relative strings ("13 hours ago", "1 day ago", "Yesterday, 07:45 PM").
+ * and relative strings ("13 hours ago", "1 day ago", "Yesterday, 07:45 PM") anchored
+ * to `referenceTimestamp` (defaults to Date.now(), or the screenshot's capture date).
  */
 export function parseDateTextToTimestamp(
   dateText?: string,
-  fallbackTimestamp: number = Date.now()
+  fallbackTimestamp: number = Date.now(),
+  referenceTimestamp: number = Date.now()
 ): number {
   if (!dateText || !dateText.trim()) return fallbackTimestamp;
   const raw = dateText.trim();
   const lower = raw.toLowerCase();
-  const now = new Date();
+  const refDate = new Date(referenceTimestamp);
 
   // 1. Relative: "just now", "X mins/hours/days/weeks ago"
-  if (lower.includes('just now')) return now.getTime();
+  if (lower.includes('just now')) return refDate.getTime();
   const relMatch = lower.match(
     /\b(\d+)\s*(sec|second|min|minute|hour|hr|day|week|month)s?\s*ago\b/i
   );
@@ -143,12 +145,12 @@ export function parseDateTextToTimestamp(
       week: 7 * 86_400_000,
       month: 30 * 86_400_000,
     };
-    return now.getTime() - val * (msPerUnit[unit] || 86_400_000);
+    return refDate.getTime() - val * (msPerUnit[unit] || 86_400_000);
   }
 
   // 2. "Today" / "Yesterday" with optional time
   if (lower.includes('today') || lower.includes('yesterday')) {
-    const d = new Date(now);
+    const d = new Date(refDate);
     if (lower.includes('yesterday')) d.setDate(d.getDate() - 1);
     d.setHours(12, 0, 0, 0);
     applyTimeString(d, raw);
@@ -162,7 +164,7 @@ export function parseDateTextToTimestamp(
   if (mdyMatch && MONTH_MAP[mdyMatch[1].toLowerCase()] !== undefined) {
     const month = MONTH_MAP[mdyMatch[1].toLowerCase()];
     const day = parseInt(mdyMatch[2], 10);
-    const year = mdyMatch[3] ? parseInt(mdyMatch[3], 10) : now.getFullYear();
+    const year = mdyMatch[3] ? parseInt(mdyMatch[3], 10) : refDate.getFullYear();
     const d = new Date(year, month, day, 12, 0, 0, 0);
     applyTimeString(d, mdyMatch[4]);
     return d.getTime();
@@ -175,7 +177,7 @@ export function parseDateTextToTimestamp(
   if (dmyTextMatch && MONTH_MAP[dmyTextMatch[2].toLowerCase()] !== undefined) {
     const day = parseInt(dmyTextMatch[1], 10);
     const month = MONTH_MAP[dmyTextMatch[2].toLowerCase()];
-    const year = dmyTextMatch[3] ? parseInt(dmyTextMatch[3], 10) : now.getFullYear();
+    const year = dmyTextMatch[3] ? parseInt(dmyTextMatch[3], 10) : refDate.getFullYear();
     const d = new Date(year, month, day, 12, 0, 0, 0);
     applyTimeString(d, dmyTextMatch[4]);
     return d.getTime();
@@ -196,4 +198,21 @@ export function parseDateTextToTimestamp(
   }
 
   return fallbackTimestamp;
+}
+
+export function isRelativeDateText(dateText?: string): boolean {
+  if (!dateText) return false;
+  const l = dateText.toLowerCase();
+  return (
+    l.includes('ago') ||
+    l.includes('today') ||
+    l.includes('yesterday') ||
+    l.includes('just now')
+  );
+}
+
+export function formatShortDate(timestamp: number): string {
+  const d = new Date(timestamp);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${d.getDate()} ${months[d.getMonth()]}`;
 }

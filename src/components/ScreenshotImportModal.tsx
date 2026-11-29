@@ -20,7 +20,13 @@ import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
 import { CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
 import { CATEGORIES } from '../constants/categories';
-import { formatCurrency, parseDateTextToTimestamp } from '../utils/formatters';
+import {
+  formatCurrency,
+  parseDateTextToTimestamp,
+  isRelativeDateText,
+  formatShortDate,
+  isSameDay,
+} from '../utils/formatters';
 import { extractTextFromImage } from '../utils/ocrService';
 import {
   ParsedHistoryItem,
@@ -68,6 +74,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   const [showRawDrawer, setShowRawDrawer] = useState(false);
   const [isAnalysisExpanded, setIsAnalysisExpanded] = useState(true);
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
+  const [screenshotAnchorMs, setScreenshotAnchorMs] = useState<number>(() => Date.now());
 
   // In-place editing state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -78,6 +85,32 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   // Manual fallback state
   const [manualText, setManualText] = useState('');
   const [showManualInput, setShowManualInput] = useState(false);
+
+  // Extract screenshot capture date from EXIF or file metadata when available
+  const extractImageCaptureTimestamp = (asset: any): number => {
+    const exifDate: string | undefined =
+      asset?.exif?.DateTimeOriginal || asset?.exif?.DateTime || asset?.exif?.DateTimeDigitized;
+    if (exifDate && typeof exifDate === 'string') {
+      // EXIF format: "YYYY:MM:DD HH:MM:SS"
+      const m = exifDate.match(/^(\d{4}):(\d{2}):(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
+      if (m) {
+        const parsed = new Date(
+          parseInt(m[1], 10),
+          parseInt(m[2], 10) - 1,
+          parseInt(m[3], 10),
+          parseInt(m[4], 10),
+          parseInt(m[5], 10),
+          parseInt(m[6], 10)
+        ).getTime();
+        if (!isNaN(parsed) && parsed > 0) return parsed;
+      }
+    }
+    const lastModified = asset?.file?.lastModified;
+    if (typeof lastModified === 'number' && lastModified > 0) {
+      return lastModified;
+    }
+    return Date.now();
+  };
 
   // Reset state when closing or starting fresh
   const handleReset = () => {
@@ -93,6 +126,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setShowManualInput(false);
     setManualText('');
     setActiveFilter('all');
+    setScreenshotAnchorMs(Date.now());
   };
 
   const handleModalClose = () => {
@@ -216,11 +250,13 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
         mediaTypes: ['images'],
         allowsEditing: false,
         base64: true,
+        exif: true,
         quality: 0.5,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
+        setScreenshotAnchorMs(extractImageCaptureTimestamp(asset));
         setImageUri(asset.uri);
         setDocumentName(null);
         await runOcrOnImage(asset.uri, asset.base64);
@@ -430,7 +466,11 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       categoryId: item.categoryId,
       merchant: item.merchant,
       note: item.dateText ? `${item.merchant} (${item.dateText})` : item.merchant,
-      timestamp: parseDateTextToTimestamp(item.dateText, now - idx * 60000),
+      timestamp: parseDateTextToTimestamp(
+        item.dateText,
+        now - idx * 60000,
+        screenshotAnchorMs
+      ),
       isMicroUpi: item.isMicroUpi,
     }));
 
@@ -1208,6 +1248,92 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                     </View>
                   </View>
 
+                  {/* Screenshot Date Anchor (shown when screenshot uses relative dates like "1 day ago") */}
+                  {!statementAnalysis &&
+                    parsedItems.some((i) => isRelativeDateText(i.dateText)) && (
+                      <View
+                        style={[
+                          styles.anchorDateBar,
+                          {
+                            backgroundColor: colors.surfaceElevated,
+                            borderColor: colors.borderLight,
+                          },
+                        ]}
+                      >
+                        <View style={styles.anchorDateLeft}>
+                          <Ionicons
+                            name="calendar-outline"
+                            size={14}
+                            color={colors.accent}
+                          />
+                          <View>
+                            <Text
+                              style={[
+                                styles.anchorDateLabel,
+                                { color: colors.textPrimary },
+                              ]}
+                            >
+                              Screenshot Taken:{' '}
+                              <Text style={{ color: colors.accent }}>
+                                {isSameDay(screenshotAnchorMs, Date.now())
+                                  ? `Today (${formatShortDate(screenshotAnchorMs)})`
+                                  : formatShortDate(screenshotAnchorMs)}
+                              </Text>
+                            </Text>
+                            <Text
+                              style={[styles.anchorDateSub, { color: colors.textMuted }]}
+                            >
+                              Adjust if this is an older screenshot
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.anchorDateBtns}>
+                          <TouchableOpacity
+                            style={[
+                              styles.anchorStepBtn,
+                              { backgroundColor: colors.surface },
+                            ]}
+                            onPress={() =>
+                              setScreenshotAnchorMs((ms) => ms - 86_400_000)
+                            }
+                            activeOpacity={0.7}
+                          >
+                            <Text
+                              style={[
+                                styles.anchorStepText,
+                                { color: colors.textPrimary },
+                              ]}
+                            >
+                              -1d
+                            </Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={[
+                              styles.anchorStepBtn,
+                              { backgroundColor: colors.surface },
+                            ]}
+                            onPress={() =>
+                              setScreenshotAnchorMs((ms) =>
+                                Math.min(Date.now(), ms + 86_400_000)
+                              )
+                            }
+                            activeOpacity={0.7}
+                          >
+                            <Text
+                              style={[
+                                styles.anchorStepText,
+                                { color: colors.textPrimary },
+                              ]}
+                            >
+                              +1d
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    )}
+
                   {/* Filter Pills: All / Spends Only / Inflow / Micro-UPI */}
                   <View style={styles.filterPillsRow}>
                     <TouchableOpacity
@@ -1429,7 +1555,16 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                               <View style={styles.metaRow}>
                                 {item.dateText && (
                                   <Text style={[styles.dateTag, { color: colors.textMuted }]}>
-                                    {item.dateText} •{' '}
+                                    {isRelativeDateText(item.dateText)
+                                      ? `${item.dateText} (${formatShortDate(
+                                          parseDateTextToTimestamp(
+                                            item.dateText,
+                                            Date.now(),
+                                            screenshotAnchorMs
+                                          )
+                                        )})`
+                                      : item.dateText}{' '}
+                                    •{' '}
                                   </Text>
                                 )}
                                 <Text
@@ -2299,5 +2434,41 @@ const styles = StyleSheet.create({
     fontSize: 11,
     minHeight: 70,
     textAlignVertical: 'top',
+  },
+  anchorDateBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  anchorDateLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  anchorDateLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  anchorDateSub: {
+    fontSize: 10,
+  },
+  anchorDateBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  anchorStepBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  anchorStepText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

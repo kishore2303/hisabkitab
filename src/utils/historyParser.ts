@@ -524,11 +524,15 @@ export function parseUpiHistoryText(rawText: string): ParsedHistoryItem[] {
       candidateMerchant = txnType === 'income' ? 'Refund / Money Received' : 'UPI Payment';
     }
 
-    // Look for date or relative time nearby
+    // Look for date or relative time nearby (closest lines first)
     let dateStr: string | undefined;
-    for (let d = Math.max(0, i - 3); d <= Math.min(lines.length - 1, i + 3); d++) {
-      if (d === i) continue;
+    const offsets = [-1, 1, -2, 2, -3, 3];
+    for (const offset of offsets) {
+      const d = i + offset;
+      if (d < 0 || d >= lines.length) continue;
       const l = lines[d];
+      // Skip bare status-bar clock times like "2:49" at top of screenshot
+      if (/^\d{1,2}:\d{2}$/.test(l.trim())) continue;
       if (isDateOrTimeLine(l)) {
         dateStr = l;
         break;
