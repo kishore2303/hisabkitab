@@ -318,7 +318,9 @@ export function extractTextFromPdfArrayBuffer(arrayBuffer: ArrayBuffer): string 
 }
 
 function base64ToArrayBuffer(base64Data: string): ArrayBuffer {
-  const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
+  const cleanBase64 = base64Data
+    .replace(/^data:[^;]+;base64,/, '')
+    .replace(/[\r\n\s]/g, '');
   const binary = atob(cleanBase64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -409,7 +411,11 @@ export async function extractTextFromPdf(
       if (extracted && extracted.trim().length > 20) {
         return extracted;
       }
-      clientErrorDetail = 'PDF contained no extractable text streams (likely a scanned image PDF).';
+      const bytes = new Uint8Array(arrayBuffer);
+      const head = String.fromCharCode.apply(null, Array.from(bytes.subarray(0, 8))).replace(/[^\x20-\x7E]/g, '?');
+      clientErrorDetail = `No text extracted (bytes=${bytes.byteLength}, head="${head}", textLen=${extracted.trim().length}).`;
+    } else {
+      clientErrorDetail = 'File reader returned empty ArrayBuffer.';
     }
   } catch (clientErr: any) {
     if (clientErr?.message?.includes('password-protected')) {
