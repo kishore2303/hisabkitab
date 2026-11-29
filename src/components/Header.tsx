@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Rect, Path, Line, Defs, LinearGradient, Stop } from 'react-native-svg';
+import Svg, { Rect, Path, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { THEME } from '../constants/theme';
 import { StreakData } from '../types/expense';
 
@@ -37,38 +37,75 @@ export const Header: React.FC<HeaderProps> = ({
         accessibilityRole="button"
         accessibilityLabel="HisabKitab Home"
       >
-        <Svg width={32} height={32} viewBox="0 0 32 32">
+        <Svg width={34} height={34} viewBox="0 0 64 64">
           <Defs>
-            <LinearGradient id="hkLogoGrad" x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0%" stopColor={colors.accent} stopOpacity="1" />
-              <Stop offset="100%" stopColor="#059669" stopOpacity="1" />
+            <LinearGradient id="hkBgGrad" x1="0" y1="0" x2="1" y2="1">
+              <Stop offset="0%" stopColor="#1E293B" />
+              <Stop offset="100%" stopColor="#111827" />
+            </LinearGradient>
+            <LinearGradient id="hkGreenArc" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor="#10B981" />
+              <Stop offset="100%" stopColor="#16C784" />
             </LinearGradient>
           </Defs>
-          {/* Rounded Ledger Badge */}
-          <Rect x="1" y="1" width="30" height="30" rx="9" fill="url(#hkLogoGrad)" />
-          {/* Subtle Ledger Spine Line */}
-          <Line
-            x1="8.5"
-            y1="6.5"
-            x2="8.5"
-            y2="25.5"
-            stroke="#FFFFFF"
-            strokeOpacity="0.35"
-            strokeWidth="1.6"
-            strokeLinecap="round"
+          {/* Rounded Squircle Badge */}
+          <Rect
+            x="2"
+            y="2"
+            width="60"
+            height="60"
+            rx="16"
+            fill="url(#hkBgGrad)"
+            stroke="#334155"
+            strokeWidth="1.5"
           />
-          {/* Crisp Geometric Rupee Symbol (₹) */}
+          {/* Left Emerald Arc (~180 deg) */}
           <Path
-            d="M12.5 9.5H22.5M12.5 13.5H22.5M12.5 9.5C16.2 9.5 18.5 11.1 18.5 13.5C18.5 16.1 16.1 17.6 12.5 17.6L19.8 23.5"
+            d="M 28 11.5 A 20.5 20.5 0 0 0 28 52.5"
+            stroke="url(#hkGreenArc)"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Top-Right Teal Arc */}
+          <Path
+            d="M 35 11.8 A 20.5 20.5 0 0 1 46.5 17.5"
+            stroke="#0E5E6F"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Glowing Mint Dot on Top-Right Arc */}
+          <Circle cx="44.2" cy="15.8" r="3.6" fill="#34D399" opacity="0.35" />
+          <Circle cx="44.2" cy="15.8" r="2.2" fill="#34D399" />
+          {/* Right Amber/Gold Arc */}
+          <Path
+            d="M 50.8 24 A 20.5 20.5 0 0 1 48.5 44"
+            stroke="#F59E0B"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Bottom-Right Teal Arc */}
+          <Path
+            d="M 43 49.5 A 20.5 20.5 0 0 1 35 52.2"
+            stroke="#0E5E6F"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Crisp White Rupee Symbol (₹) */}
+          <Path
+            d="M 25.5 22.5 H 39 M 25.5 28 H 39 M 25.5 22.5 C 31.2 22.5 34.5 24.8 34.5 28 C 34.5 31.6 31.2 33.8 25.5 33.8 L 35.8 43"
             stroke="#FFFFFF"
-            strokeWidth="2.1"
+            strokeWidth="3.2"
             strokeLinecap="round"
             strokeLinejoin="round"
             fill="none"
           />
         </Svg>
         <Text style={[styles.title, { color: colors.textPrimary }]}>
-          Hisab<Text style={{ color: colors.accent }}>Kitab</Text>
+          Hisab<Text style={styles.titleLight}>Kitab</Text>
         </Text>
       </TouchableOpacity>
 
@@ -143,6 +180,9 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '800',
     letterSpacing: -0.6,
+  },
+  titleLight: {
+    fontWeight: '400',
   },
   actions: {
     flexDirection: 'row',
