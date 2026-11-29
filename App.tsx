@@ -142,6 +142,7 @@ function AppContent() {
   // Toast notification
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastOpacity = useMemo(() => new Animated.Value(0), []);
+  const homeScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const colors = THEME[settings.theme];
 
@@ -587,6 +588,15 @@ function AppContent() {
       {/* Clean, Uncluttered Header */}
       <Header
         streak={streak}
+        onPressLogo={() => {
+          if (settings.enableHaptics) {
+            try {
+              Haptics.selectionAsync();
+            } catch {}
+          }
+          setActiveTab('home');
+          homeScrollRef.current?.scrollTo({ y: 0, animated: true });
+        }}
         onOpenEveningSweep={() => setShowEveningSweep(true)}
         onOpenSmartPaste={() => setShowSmartPaste(true)}
         onOpenScreenshotScan={() => setShowScreenshotScan(true)}
@@ -611,6 +621,7 @@ function AppContent() {
 
       {activeTab === 'home' && (
         <ScrollView
+          ref={homeScrollRef}
           style={styles.mainScroll}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
