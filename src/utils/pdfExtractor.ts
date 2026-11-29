@@ -1,4 +1,5 @@
 import pako from 'pako';
+import { Platform } from 'react-native';
 import { extractTextFromImage } from './ocrService';
 
 interface ParsedCMap {
@@ -118,18 +119,39 @@ function decodeHexToken(hex: string, cmap?: ParsedCMap): string {
   return out;
 }
 
+function uint8ToString(bytes: Uint8Array): string {
+  if (typeof TextDecoder !== 'undefined') {
+    try {
+      return new TextDecoder('utf-8').decode(bytes);
+    } catch {
+      // Fallback for runtimes without utf-8 TextDecoder
+    }
+  }
+  let binary = '';
+  const chunk = 8192;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(
+      null,
+      Array.from(bytes.subarray(i, Math.min(i + chunk, bytes.length)))
+    );
+  }
+  try {
+    return decodeURIComponent(escape(binary));
+  } catch {
+    return binary;
+  }
+}
+
 function decompressStreamBytes(rawStream: string): string {
   const streamBytes = new Uint8Array(rawStream.length);
   for (let j = 0; j < rawStream.length; j++) {
     streamBytes[j] = rawStream.charCodeAt(j);
   }
   try {
-    const inflated = pako.inflate(streamBytes);
-    return new TextDecoder('utf-8').decode(inflated);
+    return uint8ToString(pako.inflate(streamBytes));
   } catch {
     try {
-      const inflatedRaw = pako.inflateRaw(streamBytes);
-      return new TextDecoder('utf-8').decode(inflatedRaw);
+      return uint8ToString(pako.inflateRaw(streamBytes));
     } catch {
       return rawStream;
     }
@@ -296,6 +318,36 @@ export function extractTextFromPdfArrayBuffer(arrayBuffer: ArrayBuffer): string 
 }
 
 /**
+ * Reads a local or remote URI into an ArrayBuffer across Web, iOS, and Android.
+ */
+async function readUriAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
+  if (Platform.OS !== 'web') {
+    try {
+      const { File } = await import('expo-file-system');
+      const file = new File(uri);
+      return await file.arrayBuffer();
+    } catch (fsErr) {
+      console.warn('expo-file-system read failed, falling back to XHR:', fsErr);
+    }
+  }
+
+  return await new Promise<ArrayBuffer>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', uri, true);
+    xhr.responseType = 'arraybuffer';
+    xhr.onload = () => {
+      if (xhr.response) {
+        resolve(xhr.response as ArrayBuffer);
+      } else {
+        reject(new Error(`Empty response reading file (status ${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network/File read error in XHR'));
+    xhr.send();
+  });
+}
+
+/**
  * High-level extractor: extracts text from a PDF file URI, File object, or base64.
  * 1. Tries offline client-side extraction with CMap support (instant & private).
  * 2. If client extraction yields empty text (e.g. scanned image PDF), falls back to OCR.
@@ -304,6 +356,8 @@ export async function extractTextFromPdf(
   fileUriOrFile: any,
   base64Data?: string | null
 ): Promise<string> {
+  let clientErrorDetail = '';
+
   // 1. Try pure client-side extraction first
   let arrayBuffer: ArrayBuffer | null = null;
   try {
@@ -314,8 +368,7 @@ export async function extractTextFromPdf(
     ) {
       arrayBuffer = await fileUriOrFile.arrayBuffer();
     } else if (typeof fileUriOrFile === 'string' && fileUriOrFile.length > 0) {
-      const res = await fetch(fileUriOrFile);
-      arrayBuffer = await res.arrayBuffer();
+      arrayBuffer = await readUriAsArrayBuffer(fileUriOrFile);
     } else if (base64Data && typeof base64Data === 'string') {
       const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
       const binary = atob(cleanBase64);
@@ -331,11 +384,13 @@ export async function extractTextFromPdf(
       if (extracted && extracted.trim().length > 20) {
         return extracted;
       }
+      clientErrorDetail = 'PDF contained no extractable text streams (likely a scanned image PDF).';
     }
   } catch (clientErr: any) {
     if (clientErr?.message?.includes('password-protected')) {
       throw clientErr;
     }
+    clientErrorDetail = clientErr?.message || String(clientErr);
     console.warn('Client-side PDF text extraction notice:', clientErr);
   }
 
@@ -352,6 +407,8 @@ export async function extractTextFromPdf(
   }
 
   throw new Error(
-    'Could not extract text from this PDF statement. It may be a scanned image PDF or an unsupported format — try pasting the statement text directly.'
+    clientErrorDetail
+      ? `Could not read PDF: ${clientErrorDetail}`
+      : 'Could not extract text from this PDF statement. Try pasting the statement text directly.'
   );
 }
