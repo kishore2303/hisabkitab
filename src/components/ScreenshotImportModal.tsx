@@ -182,7 +182,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: ['application/pdf', 'text/csv', 'text/plain'],
-        copyToCacheDirectory: true,
+        copyToCacheDirectory: false,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
