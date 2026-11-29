@@ -317,34 +317,65 @@ export function extractTextFromPdfArrayBuffer(arrayBuffer: ArrayBuffer): string 
   return extractTextFromPdfBinaryString(binaryString);
 }
 
+function base64ToArrayBuffer(base64Data: string): ArrayBuffer {
+  const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
+  const binary = atob(cleanBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer as ArrayBuffer;
+}
+
 /**
  * Reads a local or remote URI into an ArrayBuffer across Web, iOS, and Android.
  */
 async function readUriAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
+  const errors: string[] = [];
+
   if (Platform.OS !== 'web') {
+    // Layer 1: expo-file-system/legacy (widest compatibility in Expo Go & standalone)
+    try {
+      const legacyFS = await import('expo-file-system/legacy');
+      const b64 = await legacyFS.readAsStringAsync(uri, { encoding: 'base64' });
+      if (b64 && b64.length > 0) {
+        return base64ToArrayBuffer(b64);
+      }
+    } catch (legacyErr: any) {
+      errors.push(`LegacyFS: ${legacyErr?.message || legacyErr}`);
+    }
+
+    // Layer 2: expo-file-system modern File API
     try {
       const { File } = await import('expo-file-system');
       const file = new File(uri);
       return await file.arrayBuffer();
-    } catch (fsErr) {
-      console.warn('expo-file-system read failed, falling back to XHR:', fsErr);
+    } catch (fsErr: any) {
+      errors.push(`FileAPI: ${fsErr?.message || fsErr}`);
     }
   }
 
-  return await new Promise<ArrayBuffer>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('GET', uri, true);
-    xhr.responseType = 'arraybuffer';
-    xhr.onload = () => {
-      if (xhr.response) {
-        resolve(xhr.response as ArrayBuffer);
-      } else {
-        reject(new Error(`Empty response reading file (status ${xhr.status})`));
-      }
-    };
-    xhr.onerror = () => reject(new Error('Network/File read error in XHR'));
-    xhr.send();
-  });
+  // Layer 3: XHR arraybuffer (Web & remote URLs)
+  try {
+    return await new Promise<ArrayBuffer>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', uri, true);
+      xhr.responseType = 'arraybuffer';
+      xhr.onload = () => {
+        if (xhr.response) {
+          resolve(xhr.response as ArrayBuffer);
+        } else {
+          reject(new Error(`Empty response (status ${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('XHR file read error'));
+      xhr.send();
+    });
+  } catch (xhrErr: any) {
+    errors.push(`XHR: ${xhrErr?.message || xhrErr}`);
+  }
+
+  throw new Error(errors.join(' | '));
 }
 
 /**
@@ -370,13 +401,7 @@ export async function extractTextFromPdf(
     } else if (typeof fileUriOrFile === 'string' && fileUriOrFile.length > 0) {
       arrayBuffer = await readUriAsArrayBuffer(fileUriOrFile);
     } else if (base64Data && typeof base64Data === 'string') {
-      const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
-      const binary = atob(cleanBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      arrayBuffer = bytes.buffer as ArrayBuffer;
+      arrayBuffer = base64ToArrayBuffer(base64Data);
     }
 
     if (arrayBuffer) {
