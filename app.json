@@ -2,6 +2,7 @@
   "expo": {
     "name": "HisabKitab",
     "slug": "paisa",
+    "scheme": "hisabkitab",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -43,6 +44,21 @@
         {
           "photosPermission": "Allow HisabKitab to select UPI transaction screenshots.",
           "cameraPermission": "Allow HisabKitab to take photos of bills and transaction history."
+        }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsFileWithMaxCount": 1,
+            "NSExtensionActivationSupportsImageWithMaxCount": 1,
+            "NSExtensionActivationSupportsText": true
+          },
+          "androidIntentFilters": [
+            "*/*",
+            "image/*",
+            "text/*"
+          ]
         }
       ]
     ],

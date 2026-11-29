@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   View,
@@ -41,11 +41,20 @@ import {
   SAMPLE_STATEMENTS,
 } from '../utils/statementParser';
 
+export interface IncomingSharePayload {
+  uri?: string;
+  fileName?: string;
+  mimeType?: string;
+  text?: string;
+}
+
 interface ScreenshotImportModalProps {
   visible: boolean;
   onClose: () => void;
   onConfirmBatch: (expenses: Expense[]) => void;
   existingExpenses?: Expense[];
+  initialSharedFile?: IncomingSharePayload | null;
+  onClearSharedFile?: () => void;
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
@@ -58,6 +67,8 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   onClose,
   onConfirmBatch,
   existingExpenses = [],
+  initialSharedFile = null,
+  onClearSharedFile,
   settings,
   theme = 'dark',
 }) => {
@@ -177,6 +188,80 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     }
   };
 
+  // Process a picked or OS-shared PDF / CSV / Text document
+  const processDocumentAsset = async (
+    uri: any,
+    name: string,
+    mimeType?: string,
+    base64?: string | null
+  ) => {
+    setActiveTab('pdf');
+    setDocumentName(name);
+    setLoading(true);
+    setLoadingMessage(`Reading ${name} & analyzing cash flow...`);
+
+    try {
+      let rawText = '';
+      if (
+        name.toLowerCase().endsWith('.csv') ||
+        name.toLowerCase().endsWith('.txt') ||
+        mimeType?.includes('text')
+      ) {
+        const res = await fetch(uri);
+        rawText = await res.text();
+      } else {
+        rawText = await extractTextFromPdf(uri, base64);
+      }
+
+      setLoading(false);
+
+      if (!rawText || rawText.trim().length === 0) {
+        Alert.alert(
+          'Empty Statement',
+          'No readable text could be found. If this PDF is password-protected, please remove the password or paste the text directly.'
+        );
+        return;
+      }
+
+      processStatementText(rawText, name);
+    } catch (extractErr: any) {
+      setLoading(false);
+      Alert.alert(
+        'Statement Notice',
+        extractErr?.message ||
+          'Could not extract text from this PDF. Try pasting the text directly or test with our sample statements below!'
+      );
+    }
+  };
+
+  // Auto-process files or text shared directly from Android/iOS Share Sheet
+  useEffect(() => {
+    if (!visible || !initialSharedFile) return;
+
+    const { uri, fileName, mimeType, text } = initialSharedFile;
+    onClearSharedFile?.();
+
+    if (uri) {
+      const lowerName = (fileName || uri).toLowerCase();
+      const isImage =
+        mimeType?.startsWith('image/') ||
+        /\.(png|jpe?g|webp|heic)$/i.test(lowerName);
+
+      if (isImage) {
+        setActiveTab('screenshot');
+        setImageUri(uri);
+        setDocumentName(null);
+        runOcrOnImage(uri);
+      } else {
+        processDocumentAsset(uri, fileName || 'Shared Statement.pdf', mimeType);
+      }
+    } else if (text && text.trim()) {
+      setActiveTab('pdf');
+      setDocumentName('Shared Text');
+      processStatementText(text, 'Shared Text');
+    }
+  }, [visible, initialSharedFile]);
+
   // Pick PDF / Document
   const handlePickDocument = async () => {
     try {
@@ -187,43 +272,13 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        setDocumentName(asset.name);
-        setLoading(true);
-        setLoadingMessage(`Reading ${asset.name} & analyzing cash flow...`);
-
-        try {
-          let rawText = '';
-          if (
-            asset.name.toLowerCase().endsWith('.csv') ||
-            asset.name.toLowerCase().endsWith('.txt') ||
-            asset.mimeType?.includes('text')
-          ) {
-            const res = await fetch(asset.uri);
-            rawText = await res.text();
-          } else {
-            const fileTarget = (asset as any).file || asset.uri;
-            rawText = await extractTextFromPdf(fileTarget, (asset as any).base64);
-          }
-
-          setLoading(false);
-
-          if (!rawText || rawText.trim().length === 0) {
-            Alert.alert(
-              'Empty Statement',
-              'No readable text could be found. If this PDF is password-protected, please remove the password or paste the text directly.'
-            );
-            return;
-          }
-
-          processStatementText(rawText, asset.name);
-        } catch (extractErr: any) {
-          setLoading(false);
-          Alert.alert(
-            'Statement Notice',
-            extractErr?.message ||
-              'Could not extract text from this PDF. Try pasting the text directly or test with our sample statements below!'
-          );
-        }
+        const fileTarget = (asset as any).file || asset.uri;
+        await processDocumentAsset(
+          fileTarget,
+          asset.name,
+          asset.mimeType,
+          (asset as any).base64
+        );
       }
     } catch (err: any) {
       setLoading(false);

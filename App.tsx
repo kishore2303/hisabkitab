@@ -70,7 +70,11 @@ import { CatchUpBanner } from './src/components/CatchUpBanner';
 import { OnboardingModal } from './src/components/OnboardingModal';
 import { QuickAdjustModal } from './src/components/QuickAdjustModal';
 import { MarketRunModal } from './src/components/MarketRunModal';
-import { ScreenshotImportModal } from './src/components/ScreenshotImportModal';
+import {
+  ScreenshotImportModal,
+  IncomingSharePayload,
+} from './src/components/ScreenshotImportModal';
+import { useShareIntent } from 'expo-share-intent';
 
 export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -101,6 +105,31 @@ export default function App() {
   const [adjustingChip, setAdjustingChip] = useState<QuickChip | null>(null);
   const [showMarketRun, setShowMarketRun] = useState(false);
   const [showScreenshotScan, setShowScreenshotScan] = useState(false);
+  const [pendingSharedFile, setPendingSharedFile] = useState<IncomingSharePayload | null>(null);
+
+  // OS Share Sheet listener (receives PDFs, screenshots, or text shared into HisabKitab)
+  const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent({
+    disabled: Platform.OS === 'web',
+  });
+
+  useEffect(() => {
+    if (!hasShareIntent || !shareIntent) return;
+
+    const firstFile = shareIntent.files?.[0];
+    if (firstFile?.path) {
+      setPendingSharedFile({
+        uri: firstFile.path,
+        fileName: firstFile.fileName,
+        mimeType: firstFile.mimeType,
+      });
+      setShowScreenshotScan(true);
+      resetShareIntent();
+    } else if (shareIntent.text) {
+      setPendingSharedFile({ text: shareIntent.text });
+      setShowScreenshotScan(true);
+      resetShareIntent();
+    }
+  }, [hasShareIntent, shareIntent]);
 
   // Toast notification
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -703,6 +732,8 @@ export default function App() {
         onClose={() => setShowScreenshotScan(false)}
         onConfirmBatch={handleConfirmBatchScreenshot}
         existingExpenses={expenses}
+        initialSharedFile={pendingSharedFile}
+        onClearSharedFile={() => setPendingSharedFile(null)}
         settings={settings}
         theme={settings.theme}
       />
