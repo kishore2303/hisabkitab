@@ -70,6 +70,7 @@ import { CatchUpBanner } from './src/components/CatchUpBanner';
 import { OnboardingModal } from './src/components/OnboardingModal';
 import { QuickAdjustModal } from './src/components/QuickAdjustModal';
 import { MarketRunModal } from './src/components/MarketRunModal';
+import { InsightsView } from './src/components/InsightsView';
 import {
   ScreenshotImportModal,
   IncomingSharePayload,
@@ -81,6 +82,7 @@ export default function App() {
   const [chips, setChips] = useState<QuickChip[]>([]);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [filter, setFilter] = useState<TimeFilter>('today');
+  const [activeTab, setActiveTab] = useState<'home' | 'insights' | 'activity'>('home');
 
   // Gamification & Habit State
   const [streak, setStreak] = useState<StreakData>({
@@ -598,55 +600,129 @@ export default function App() {
         />
       )}
 
-      <ScrollView
-        style={styles.mainScroll}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* At-a-glance Safe To Spend & Micro-Leaks Card with Insights & Vault Shortcuts */}
-        <SafeToSpendCard
-          totalSpent={totalSpent}
-          totalIncome={totalIncome}
-          netSpent={netSpent}
-          microUpiSpent={microSpent}
-          microUpiCount={microExpenses.length}
-          filter={filter}
-          onFilterChange={setFilter}
-          onOpenInsights={() => setShowInsights(true)}
-          onOpenSavedVault={() => setShowSavedVault(true)}
-          settings={settings}
-          theme={settings.theme}
-        />
+      {activeTab === 'home' && (
+        <ScrollView
+          style={styles.mainScroll}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* At-a-glance Safe To Spend & Micro-Leaks Card */}
+          <SafeToSpendCard
+            totalSpent={totalSpent}
+            totalIncome={totalIncome}
+            netSpent={netSpent}
+            microUpiSpent={microSpent}
+            microUpiCount={microExpenses.length}
+            filter={filter}
+            onFilterChange={setFilter}
+            onOpenInsights={() => setActiveTab('insights')}
+            onOpenSavedVault={() => setShowSavedVault(true)}
+            settings={settings}
+            theme={settings.theme}
+          />
 
-        {/* 7-Day Spending Trend Chart */}
-        <WeeklyTrendChart
+          {/* 1-Tap Speed Dial Bar */}
+          <QuickDialBar
+            chips={chips}
+            onTapChip={handleTapChip}
+            onOpenCustomAdd={() => setShowQuickAdd(true)}
+            onOpenManageChips={() => setShowManageChips(true)}
+            onOpenMarketRun={() => setShowMarketRun(true)}
+            settings={settings}
+            theme={settings.theme}
+          />
+
+          {/* Recent Transactions Preview (latest 5) */}
+          <ExpenseList
+            expenses={filteredExpenses.slice(0, 5)}
+            onDeleteExpense={handleDeleteExpense}
+            onEditExpense={(exp) => setEditingExpense(exp)}
+            onOpenQuickAdd={() => setShowQuickAdd(true)}
+            settings={settings}
+            theme={settings.theme}
+          />
+
+          {filteredExpenses.length > 5 && (
+            <TouchableOpacity
+              style={[
+                styles.viewAllBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+              onPress={() => setActiveTab('activity')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.viewAllText, { color: colors.accent }]}>
+                View all {filteredExpenses.length} transactions
+              </Text>
+              <Ionicons name="arrow-forward" size={14} color={colors.accent} />
+            </TouchableOpacity>
+          )}
+        </ScrollView>
+      )}
+
+      {activeTab === 'insights' && (
+        <InsightsView
           expenses={expenses}
           settings={settings}
-          theme={settings.theme}
-        />
-
-        {/* 1-Tap Speed Dial Bar (Chai, Auto, Kirana, Snacks, Custom) */}
-        <QuickDialBar
-          chips={chips}
-          onTapChip={handleTapChip}
-          onOpenCustomAdd={() => setShowQuickAdd(true)}
-          onOpenManageChips={() => setShowManageChips(true)}
-          onOpenMarketRun={() => setShowMarketRun(true)}
-          onOpenScreenshotScan={() => setShowScreenshotScan(true)}
-          settings={settings}
-          theme={settings.theme}
-        />
-
-        {/* Activity List with Search, Filter & Tap to Edit */}
-        <ExpenseList
-          expenses={filteredExpenses}
-          onDeleteExpense={handleDeleteExpense}
           onEditExpense={(exp) => setEditingExpense(exp)}
-          onOpenQuickAdd={() => setShowQuickAdd(true)}
-          settings={settings}
           theme={settings.theme}
         />
-      </ScrollView>
+      )}
+
+      {activeTab === 'activity' && (
+        <ScrollView
+          style={styles.mainScroll}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* Time Filter Bar */}
+          <View
+            style={[
+              styles.activityFilterBar,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            {(['today', 'week', 'month', 'all'] as TimeFilter[]).map((tf) => {
+              const active = filter === tf;
+              const labelMap: Record<TimeFilter, string> = {
+                today: 'Today',
+                week: 'Week',
+                month: 'Month',
+                all: 'All',
+              };
+              return (
+                <TouchableOpacity
+                  key={tf}
+                  style={[
+                    styles.activityFilterPill,
+                    active && { backgroundColor: colors.accent },
+                  ]}
+                  onPress={() => setFilter(tf)}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.activityFilterText,
+                      { color: active ? '#FFFFFF' : colors.textSecondary },
+                    ]}
+                  >
+                    {labelMap[tf]}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <ExpenseList
+            expenses={filteredExpenses}
+            onDeleteExpense={handleDeleteExpense}
+            onEditExpense={(exp) => setEditingExpense(exp)}
+            onOpenQuickAdd={() => setShowQuickAdd(true)}
+            settings={settings}
+            theme={settings.theme}
+          />
+        </ScrollView>
+      )}
 
       {/* Floating Action Button (FAB) for Instant Numpad Add */}
       <TouchableOpacity
@@ -664,6 +740,61 @@ export default function App() {
       >
         <Ionicons name="add" size={28} color="#FFFFFF" />
       </TouchableOpacity>
+
+      {/* Clean 3-Tab Bottom Navigation */}
+      <View
+        style={[
+          styles.bottomNav,
+          { backgroundColor: colors.surface, borderTopColor: colors.border },
+        ]}
+      >
+        {(
+          [
+            { id: 'home', label: 'Home', icon: 'home', iconOutline: 'home-outline' },
+            {
+              id: 'insights',
+              label: 'Insights',
+              icon: 'pie-chart',
+              iconOutline: 'pie-chart-outline',
+            },
+            { id: 'activity', label: 'Activity', icon: 'list', iconOutline: 'list-outline' },
+          ] as const
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <TouchableOpacity
+              key={tab.id}
+              style={styles.bottomNavItem}
+              onPress={() => {
+                if (settings.enableHaptics) {
+                  try {
+                    Haptics.selectionAsync();
+                  } catch {}
+                }
+                setActiveTab(tab.id);
+              }}
+              activeOpacity={0.75}
+            >
+              <Ionicons
+                name={(isActive ? tab.icon : tab.iconOutline) as any}
+                size={20}
+                color={isActive ? colors.accent : colors.textMuted}
+              />
+              <Text
+                style={[
+                  styles.bottomNavLabel,
+                  {
+                    color: isActive ? colors.accent : colors.textMuted,
+                    fontWeight: isActive ? '800' : '600',
+                  },
+                ]}
+              >
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
 
       {/* Modals */}
       <QuickAdjustModal
@@ -791,15 +922,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 80,
+    paddingBottom: 92,
   },
   fab: {
     position: 'absolute',
     right: 20,
-    bottom: 28,
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    bottom: 84,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#10B981',
@@ -807,6 +938,55 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 10,
     elevation: 8,
+  },
+  viewAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginHorizontal: 16,
+    marginTop: 4,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  viewAllText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  activityFilterBar: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  activityFilterPill: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  activityFilterText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  bottomNav: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    paddingTop: 8,
+    paddingBottom: Platform.OS === 'ios' ? 6 : 10,
+    paddingHorizontal: 12,
+  },
+  bottomNavItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  bottomNavLabel: {
+    fontSize: 11,
   },
   toast: {
     position: 'absolute',

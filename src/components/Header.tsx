@@ -63,12 +63,13 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Smart Import: Statements & Receipts */}
         {onOpenScreenshotScan && (
           <TouchableOpacity
-            style={[styles.iconBtn, { backgroundColor: colors.surfaceElevated }]}
+            style={[styles.importPill, { backgroundColor: colors.accentLight }]}
             onPress={onOpenScreenshotScan}
             accessibilityLabel="Import Statements & Receipts"
             activeOpacity={0.7}
           >
-            <Ionicons name="document-text-outline" size={17} color={colors.accent} />
+            <Ionicons name="document-text-outline" size={14} color={colors.accent} />
+            <Text style={[styles.importPillText, { color: colors.accent }]}>Import</Text>
           </TouchableOpacity>
         )}
 
@@ -137,5 +138,17 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  importPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    height: 36,
+    borderRadius: 11,
+  },
+  importPillText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
 });
