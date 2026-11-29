@@ -1,5 +1,7 @@
 import { CategoryId, TransactionType } from '../types/expense';
 
+export type SkipReason = 'wallet_topup' | 'investment' | 'duplicate';
+
 export interface ParsedHistoryItem {
   id: string;
   merchant: string;
@@ -9,6 +11,7 @@ export interface ParsedHistoryItem {
   dateText?: string;
   isMicroUpi: boolean;
   selected: boolean;
+  skipReason?: SkipReason;
 }
 
 const MONTH_NAMES =
@@ -199,166 +202,82 @@ function isIgnoredMerchantLine(line: string): boolean {
   );
 }
 
+const CATEGORY_KEYWORDS: { category: CategoryId; keywords: string[] }[] = [
+  {
+    category: 'income',
+    keywords: ['refund', 'cashback', 'reward', 'received from', 'salary', 'dividend'],
+  },
+  {
+    category: 'medical',
+    keywords: [
+      'pharma', 'medical', 'meds', 'chemist', 'apollo', '1mg', 'netmeds',
+      'clinic', 'hospital', 'doctor', 'diagnostic', 'eye foundation', 'dental',
+      'medi bharat', 'lab',
+    ],
+  },
+  {
+    category: 'commute',
+    keywords: [
+      'auto', 'rickshaw', 'rapido', 'uber', 'ola', 'metro', 'petrol', 'fuel',
+      'diesel', 'parking', 'toll', 'irctc', 'rail', 'bus', 'road transport',
+      'tsrtc', 'apsrtc', 'ksrtc', 'filling station', 'indian oil', 'hpcl',
+      'bpcl', 'shell', 'ticketing', 'redbus',
+    ],
+  },
+  {
+    category: 'groceries',
+    keywords: [
+      'veggie', 'vegetable', 'sabzi', 'mandi', 'coconut', 'lemon', 'garlic',
+      'milk', 'dairy', 'curd', 'paneer', 'nandini', 'amul', 'heritage',
+      'kirana', 'kiranam', 'grocery', 'supermarket', 'mart', 'store',
+      'provision', 'blinkit', 'zepto', 'instamart', 'dmart', 'ratnadeep',
+      'star bazaar', 'reliance retail', 'cash and carry',
+    ],
+  },
+  {
+    category: 'food',
+    keywords: [
+      'chai', 'tea', 'coffee', 'cafe', 'stall', 'tiffin', 'dhaba', 'hotel',
+      'restaurant', 'biryani', 'bakery', 'bakes', 'udupi', 'mess', 'swiggy',
+      'zomato', 'canteen', 'juice', 'snack', 'darshini', 'bhavan', 'sweet',
+      'swagruha', 'kitchen', 'chutney', 'foods', 'fruit',
+    ],
+  },
+  {
+    category: 'bills',
+    keywords: [
+      'bescom', 'tssouthern', 'electricity', 'power', 'gas', 'water bill',
+      'airtel', 'jio', 'vodafone', 'recharge', 'broadband', 'act fiber',
+      'tatasky', 'dth', 'maintenance', 'wifi',
+    ],
+  },
+  {
+    category: 'shopping',
+    keywords: [
+      'amazon', 'flipkart', 'myntra', 'meesho', 'cloth', 'apparel', 'trends',
+      'zudio', 'decathlon', 'footwear', 'mall', 'garment', 'fashion',
+      'readymade', 'mobile', 'electronic', 'gift', 'novelties', 'sport',
+    ],
+  },
+  {
+    category: 'fun',
+    keywords: [
+      'cinema', 'movie', 'pvr', 'inox', 'bookmyshow', 'bigtree', 'fancode',
+      'playo', 'pub', 'brewery', 'netflix', 'spotify', 'hotstar',
+    ],
+  },
+];
+
 /**
  * Infer the expense category from merchant / description keywords
  */
 export function inferCategoryFromMerchant(merchant: string): CategoryId {
   const m = merchant.toLowerCase();
 
-  // Commute & Travel
-  if (
-    m.includes('auto') ||
-    m.includes('rickshaw') ||
-    m.includes('rapido') ||
-    m.includes('uber') ||
-    m.includes('ola') ||
-    m.includes('metro') ||
-    m.includes('petrol') ||
-    m.includes('fuel') ||
-    m.includes('diesel') ||
-    m.includes('parking') ||
-    m.includes('toll') ||
-    m.includes('irctc') ||
-    m.includes('rail') ||
-    m.includes('bus')
-  ) {
-    return 'commute';
-  }
-
-  // Groceries & Daily Essentials
-  if (
-    m.includes('veggie') ||
-    m.includes('vegetable') ||
-    m.includes('sabzi') ||
-    m.includes('mandi') ||
-    m.includes('fruit') ||
-    m.includes('milk') ||
-    m.includes('dairy') ||
-    m.includes('curd') ||
-    m.includes('paneer') ||
-    m.includes('nandini') ||
-    m.includes('amul') ||
-    m.includes('heritage') ||
-    m.includes('kirana') ||
-    m.includes('grocery') ||
-    m.includes('supermarket') ||
-    m.includes('mart') ||
-    m.includes('store') ||
-    m.includes('blinkit') ||
-    m.includes('zepto') ||
-    m.includes('instamart') ||
-    m.includes('dmart') ||
-    m.includes('ratnadeep')
-  ) {
-    return 'groceries';
-  }
-
-  // Food & Coffee / Eating Out
-  if (
-    m.includes('chai') ||
-    m.includes('tea') ||
-    m.includes('coffee') ||
-    m.includes('cafe') ||
-    m.includes('stall') ||
-    m.includes('tiffin') ||
-    m.includes('dhaba') ||
-    m.includes('hotel') ||
-    m.includes('restaurant') ||
-    m.includes('biryani') ||
-    m.includes('bakery') ||
-    m.includes('bakes') ||
-    m.includes('udupi') ||
-    m.includes('mess') ||
-    m.includes('swiggy') ||
-    m.includes('zomato') ||
-    m.includes('canteen') ||
-    m.includes('juice') ||
-    m.includes('snack') ||
-    m.includes('darshini') ||
-    m.includes('bhavan') ||
-    m.includes('sweets')
-  ) {
-    return 'food';
-  }
-
-  // Bills & Utilities
-  if (
-    m.includes('bescom') ||
-    m.includes('tssouthern') ||
-    m.includes('electricity') ||
-    m.includes('power') ||
-    m.includes('gas') ||
-    m.includes('water') ||
-    m.includes('airtel') ||
-    m.includes('jio') ||
-    m.includes('vi') ||
-    m.includes('vodafone') ||
-    m.includes('recharge') ||
-    m.includes('broadband') ||
-    m.includes('act fiber') ||
-    m.includes('tatasky') ||
-    m.includes('dth')
-  ) {
-    return 'bills';
-  }
-
-  // Shopping & Retail
-  if (
-    m.includes('amazon') ||
-    m.includes('flipkart') ||
-    m.includes('myntra') ||
-    m.includes('meesho') ||
-    m.includes('cloth') ||
-    m.includes('apparel') ||
-    m.includes('trends') ||
-    m.includes('zudio') ||
-    m.includes('max') ||
-    m.includes('decathlon') ||
-    m.includes('footwear') ||
-    m.includes('mall')
-  ) {
-    return 'shopping';
-  }
-
-  // Health & Medical
-  if (
-    m.includes('pharma') ||
-    m.includes('medical') ||
-    m.includes('meds') ||
-    m.includes('chemist') ||
-    m.includes('apollo') ||
-    m.includes('1mg') ||
-    m.includes('netmeds') ||
-    m.includes('clinic') ||
-    m.includes('hospital') ||
-    m.includes('doctor') ||
-    m.includes('diagnostic')
-  ) {
-    return 'medical';
-  }
-
-  // Entertainment & Fun
-  if (
-    m.includes('cinema') ||
-    m.includes('movie') ||
-    m.includes('pvr') ||
-    m.includes('inox') ||
-    m.includes('bookmyshow') ||
-    m.includes('pub') ||
-    m.includes('brewery') ||
-    m.includes('bar')
-  ) {
-    return 'fun';
-  }
-
-  // Inflow / Refunds
-  if (
-    m.includes('refund') ||
-    m.includes('cashback') ||
-    m.includes('reward') ||
-    m.includes('received from')
-  ) {
-    return 'income';
+  for (const group of CATEGORY_KEYWORDS) {
+    if (group.keywords.some((kw) => m.includes(kw))) {
+      return group.category;
+    }
   }
 
   return 'other';

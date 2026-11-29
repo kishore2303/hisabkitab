@@ -81,3 +81,119 @@ export function isCurrentMonth(timestamp: number): boolean {
     date.getFullYear() === now.getFullYear()
   );
 }
+
+const MONTH_MAP: Record<string, number> = {
+  jan: 0, january: 0,
+  feb: 1, february: 1,
+  mar: 2, march: 2,
+  apr: 3, april: 3,
+  may: 4,
+  jun: 5, june: 5,
+  jul: 6, july: 6,
+  aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  oct: 9, october: 9,
+  nov: 10, november: 10,
+  dec: 11, december: 11,
+};
+
+function applyTimeString(date: Date, timeStr?: string): void {
+  if (!timeStr) return;
+  const m = timeStr.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
+  if (!m) return;
+  let hours = parseInt(m[1], 10);
+  const mins = parseInt(m[2], 10);
+  const secs = m[3] ? parseInt(m[3], 10) : 0;
+  const meridiem = m[4]?.toLowerCase();
+  if (meridiem === 'pm' && hours < 12) hours += 12;
+  if (meridiem === 'am' && hours === 12) hours = 0;
+  date.setHours(hours, mins, secs, 0);
+}
+
+/**
+ * Parses extracted UPI / bank statement date strings into accurate Unix timestamps (ms).
+ * Handles Indian DD/MM/YY(YY), named months ("Nov 21, 2026 03:22 pm", "14 Nov"),
+ * and relative strings ("13 hours ago", "1 day ago", "Yesterday, 07:45 PM").
+ */
+export function parseDateTextToTimestamp(
+  dateText?: string,
+  fallbackTimestamp: number = Date.now()
+): number {
+  if (!dateText || !dateText.trim()) return fallbackTimestamp;
+  const raw = dateText.trim();
+  const lower = raw.toLowerCase();
+  const now = new Date();
+
+  // 1. Relative: "just now", "X mins/hours/days/weeks ago"
+  if (lower.includes('just now')) return now.getTime();
+  const relMatch = lower.match(
+    /\b(\d+)\s*(sec|second|min|minute|hour|hr|day|week|month)s?\s*ago\b/i
+  );
+  if (relMatch) {
+    const val = parseInt(relMatch[1], 10);
+    const unit = relMatch[2].toLowerCase();
+    const msPerUnit: Record<string, number> = {
+      sec: 1000,
+      second: 1000,
+      min: 60_000,
+      minute: 60_000,
+      hour: 3_600_000,
+      hr: 3_600_000,
+      day: 86_400_000,
+      week: 7 * 86_400_000,
+      month: 30 * 86_400_000,
+    };
+    return now.getTime() - val * (msPerUnit[unit] || 86_400_000);
+  }
+
+  // 2. "Today" / "Yesterday" with optional time
+  if (lower.includes('today') || lower.includes('yesterday')) {
+    const d = new Date(now);
+    if (lower.includes('yesterday')) d.setDate(d.getDate() - 1);
+    d.setHours(12, 0, 0, 0);
+    applyTimeString(d, raw);
+    return d.getTime();
+  }
+
+  // 3. "Month DD, YYYY [time]" e.g. "Nov 21, 2026 03:22 pm"
+  const mdyMatch = raw.match(
+    /\b([a-z]{3,9})\s+(\d{1,2}),?\s*(\d{4})?(.*)$/i
+  );
+  if (mdyMatch && MONTH_MAP[mdyMatch[1].toLowerCase()] !== undefined) {
+    const month = MONTH_MAP[mdyMatch[1].toLowerCase()];
+    const day = parseInt(mdyMatch[2], 10);
+    const year = mdyMatch[3] ? parseInt(mdyMatch[3], 10) : now.getFullYear();
+    const d = new Date(year, month, day, 12, 0, 0, 0);
+    applyTimeString(d, mdyMatch[4]);
+    return d.getTime();
+  }
+
+  // 4. "DD Month [YYYY] [time]" e.g. "14 Nov 2026, 11:20 am" or "14 Nov, 01:15 PM"
+  const dmyTextMatch = raw.match(
+    /\b(\d{1,2})\s+([a-z]{3,9}),?\s*(\d{4})?(.*)$/i
+  );
+  if (dmyTextMatch && MONTH_MAP[dmyTextMatch[2].toLowerCase()] !== undefined) {
+    const day = parseInt(dmyTextMatch[1], 10);
+    const month = MONTH_MAP[dmyTextMatch[2].toLowerCase()];
+    const year = dmyTextMatch[3] ? parseInt(dmyTextMatch[3], 10) : now.getFullYear();
+    const d = new Date(year, month, day, 12, 0, 0, 0);
+    applyTimeString(d, dmyTextMatch[4]);
+    return d.getTime();
+  }
+
+  // 5. Indian numeric DD/MM/YY or DD/MM/YYYY e.g. "01/11/26", "04-11-2026"
+  const dmyNumMatch = raw.match(/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})(.*)$/);
+  if (dmyNumMatch) {
+    const day = parseInt(dmyNumMatch[1], 10);
+    const month = parseInt(dmyNumMatch[2], 10) - 1;
+    let year = parseInt(dmyNumMatch[3], 10);
+    if (year < 100) year += 2000;
+    if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+      const d = new Date(year, month, day, 12, 0, 0, 0);
+      applyTimeString(d, dmyNumMatch[4]);
+      return d.getTime();
+    }
+  }
+
+  return fallbackTimestamp;
+}

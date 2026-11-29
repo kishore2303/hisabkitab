@@ -20,7 +20,7 @@ import * as Haptics from 'expo-haptics';
 import { THEME } from '../constants/theme';
 import { CategoryId, Expense, TransactionType, UserSettings } from '../types/expense';
 import { CATEGORIES } from '../constants/categories';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, parseDateTextToTimestamp } from '../utils/formatters';
 import { extractTextFromImage } from '../utils/ocrService';
 import {
   ParsedHistoryItem,
@@ -30,6 +30,7 @@ import {
 import { extractTextFromPdf } from '../utils/pdfExtractor';
 import {
   parseBankStatement,
+  markDuplicatesAgainstExisting,
   StatementAnalysis,
   SAMPLE_STATEMENTS,
 } from '../utils/statementParser';
@@ -38,6 +39,7 @@ interface ScreenshotImportModalProps {
   visible: boolean;
   onClose: () => void;
   onConfirmBatch: (expenses: Expense[]) => void;
+  existingExpenses?: Expense[];
   settings: UserSettings;
   theme?: 'dark' | 'light';
 }
@@ -49,6 +51,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   visible,
   onClose,
   onConfirmBatch,
+  existingExpenses = [],
   settings,
   theme = 'dark',
 }) => {
@@ -100,7 +103,8 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   // Process raw text through UPI history parser (Screenshots)
   const processScreenshotText = (text: string) => {
     setRawOcrText(text);
-    const items = parseUpiHistoryText(text);
+    const rawItems = parseUpiHistoryText(text);
+    const items = markDuplicatesAgainstExisting(rawItems, existingExpenses);
     setParsedItems(items);
     setStatementAnalysis(null);
 
@@ -120,15 +124,14 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setStatementAnalysis(analysis);
 
     if (analysis.transactions.length > 0) {
-      // By default, select expenses and deselect income (salary/refunds) so user logs expenses
-      const items = analysis.transactions.map((t) => ({
-        ...t,
-        selected: t.type === 'expense',
-      }));
+      const items = markDuplicatesAgainstExisting(analysis.transactions, existingExpenses);
       setParsedItems(items);
     } else {
       // Fallback to UPI history parser
-      const fallbackItems = parseUpiHistoryText(text);
+      const fallbackItems = markDuplicatesAgainstExisting(
+        parseUpiHistoryText(text),
+        existingExpenses
+      );
       setParsedItems(fallbackItems);
       if (fallbackItems.length === 0) {
         setShowRawDrawer(true);
@@ -427,7 +430,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       categoryId: item.categoryId,
       merchant: item.merchant,
       note: item.dateText ? `${item.merchant} (${item.dateText})` : item.merchant,
-      timestamp: now - idx * 60000,
+      timestamp: parseDateTextToTimestamp(item.dateText, now - idx * 60000),
       isMicroUpi: item.isMicroUpi,
     }));
 
@@ -1441,7 +1444,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                                 >
                                   {isIncome ? 'Inflow / Deposit' : cat.name}
                                 </Text>
-                                {item.isMicroUpi && item.type === 'expense' && (
+                                {item.isMicroUpi && item.type === 'expense' && !item.skipReason && (
                                   <Text
                                     style={[
                                       styles.microTag,
@@ -1450,6 +1453,27 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                                   >
                                     {' '}
                                     • Micro-UPI
+                                  </Text>
+                                )}
+                                {item.skipReason && (
+                                  <Text
+                                    style={[
+                                      styles.microTag,
+                                      {
+                                        color:
+                                          item.skipReason === 'duplicate'
+                                            ? colors.textMuted
+                                            : colors.warning,
+                                      },
+                                    ]}
+                                  >
+                                    {' '}
+                                    •{' '}
+                                    {item.skipReason === 'duplicate'
+                                      ? 'Already Logged'
+                                      : item.skipReason === 'wallet_topup'
+                                      ? 'Wallet Top-up (Auto-skipped)'
+                                      : 'Investment (Auto-skipped)'}
                                   </Text>
                                 )}
                               </View>

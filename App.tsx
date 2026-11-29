@@ -390,7 +390,7 @@ export default function App() {
   const handleConfirmBatchScreenshot = async (newExpenses: Expense[]) => {
     if (!newExpenses || newExpenses.length === 0) return;
 
-    const updated = [...newExpenses, ...expenses];
+    const updated = [...newExpenses, ...expenses].sort((a, b) => b.timestamp - a.timestamp);
     setExpenses(updated);
     await saveExpenses(updated);
     await updateStreakOnActive();
@@ -400,7 +400,7 @@ export default function App() {
       .reduce((sum, e) => sum + e.amount, 0);
 
     triggerToast(
-      `✓ Logged ${newExpenses.length} transactions (${formatCurrency(totalExpense, settings.currencySymbol)}) from screenshot!`
+      `✓ Logged ${newExpenses.length} transactions (${formatCurrency(totalExpense, settings.currencySymbol)})`
     );
   };
 
@@ -702,6 +702,7 @@ export default function App() {
         visible={showScreenshotScan}
         onClose={() => setShowScreenshotScan(false)}
         onConfirmBatch={handleConfirmBatchScreenshot}
+        existingExpenses={expenses}
         settings={settings}
         theme={settings.theme}
       />

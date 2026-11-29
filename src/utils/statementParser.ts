@@ -1,5 +1,6 @@
-import { CategoryId, TransactionType } from '../types/expense';
-import { ParsedHistoryItem, inferCategoryFromMerchant } from './historyParser';
+import { CategoryId, Expense, TransactionType } from '../types/expense';
+import { isSameDay, parseDateTextToTimestamp } from './formatters';
+import { ParsedHistoryItem, SkipReason, inferCategoryFromMerchant } from './historyParser';
 
 export interface CategoryStat {
   categoryId: CategoryId;
@@ -58,16 +59,14 @@ export function cleanBankNarration(raw: string): string {
     .replace(/@[\w\.-]+/g, '')
     .replace(/^POS\s+[0-9X]+\s+/i, '')
     .replace(/^ACH-/i, '')
-    // Clean symbols
+    // Clean replacement chars & symbols
+    .replace(/\uFFFD+/g, '')
     .replace(/[\-\–\_]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
   // Strip duplicate adjacent words (e.g. "Swiggy Swiggy" -> "Swiggy")
   cleaned = cleaned.replace(/\b(\w+)\s+\1\b/gi, '$1');
-
-  // If ends with redundant food/store/bike tags from UPI narration, clean them up
-  cleaned = cleaned.replace(/\s+(?:food|dinner|lunch|chai|bike|groceries|store)$/i, '');
 
   if (cleaned.length > 2) {
     return cleaned
@@ -77,6 +76,76 @@ export function cleanBankNarration(raw: string): string {
       .join(' ');
   }
   return 'Bank Transaction';
+}
+
+/**
+ * Detects whether a transaction is a self-transfer (wallet top-up) or investment
+ * so it isn't double-counted as daily consumption spend.
+ */
+export function detectSkipReason(merchant: string): SkipReason | undefined {
+  const m = merchant.toLowerCase();
+  if (
+    m.includes('top up wallet') ||
+    m.includes('top-up wallet') ||
+    m.includes('wallet topup') ||
+    m.includes('add money to wallet')
+  ) {
+    return 'wallet_topup';
+  }
+  if (
+    m.includes('gold purchased') ||
+    m.includes('digital gold') ||
+    m.includes('mutual fund') ||
+    /\bsip\b/.test(m)
+  ) {
+    return 'investment';
+  }
+  return undefined;
+}
+
+/**
+ * Flags parsed items that already exist in the user's saved ledger using 1-to-1 matching
+ * (amount + type + same calendar day + matching merchant).
+ */
+export function markDuplicatesAgainstExisting(
+  items: ParsedHistoryItem[],
+  existingExpenses: Expense[]
+): ParsedHistoryItem[] {
+  if (!existingExpenses || existingExpenses.length === 0) return items;
+
+  const usedExistingIds = new Set<string>();
+
+  return items.map((item) => {
+    // Preserve existing wallet_topup / investment skip reasons
+    const itemTs = parseDateTextToTimestamp(item.dateText, Date.now());
+    const normMerchant = item.merchant.toLowerCase().trim();
+
+    const match = existingExpenses.find((exp) => {
+      if (usedExistingIds.has(exp.id)) return false;
+      const expType = exp.type || 'expense';
+      if (expType !== item.type) return false;
+      if (Math.abs(exp.amount - item.amount) > 0.01) return false;
+      if (item.dateText && !isSameDay(itemTs, exp.timestamp)) return false;
+
+      const expMerchant = (exp.merchant || exp.note || '').toLowerCase().trim();
+      return (
+        expMerchant === normMerchant ||
+        expMerchant.includes(normMerchant) ||
+        normMerchant.includes(expMerchant)
+      );
+    });
+
+    if (match) {
+      usedExistingIds.add(match.id);
+      return {
+        ...item,
+        selected: false,
+        skipReason: 'duplicate' as SkipReason,
+      };
+    }
+
+    return item;
+  });
 }
 
 /**
@@ -176,6 +245,7 @@ export function parsePhonePeStatement(rawText: string): ParsedHistoryItem[] {
       if (amount > 0 && merchant) {
         const cleanMerchant = cleanBankNarration(merchant);
         const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(cleanMerchant);
+        const skipReason = type === 'expense' ? detectSkipReason(cleanMerchant) : undefined;
 
         items.push({
           id: `phonepe-stmt-${Date.now()}-${items.length}-${Math.random().toString(36).substr(2, 4)}`,
@@ -185,7 +255,8 @@ export function parsePhonePeStatement(rawText: string): ParsedHistoryItem[] {
           categoryId: catId,
           dateText: `${dateStr} ${timeStr}`.trim(),
           isMicroUpi: type === 'expense' && amount <= 100,
-          selected: type === 'expense',
+          selected: type === 'expense' && !skipReason,
+          skipReason,
         });
       }
     }
@@ -274,6 +345,7 @@ function parseStatementRow(
   }
 
   const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(merchant);
+  const skipReason = type === 'expense' ? detectSkipReason(merchant) : undefined;
 
   return {
     id: `stmt-item-${Date.now()}-${index}-${Math.random().toString(36).substr(2, 4)}`,
@@ -283,7 +355,8 @@ function parseStatementRow(
     categoryId: catId,
     dateText: dateStr,
     isMicroUpi: type === 'expense' && txnAmount <= 100,
-    selected: type === 'expense',
+    selected: type === 'expense' && !skipReason,
+    skipReason,
   };
 }
 
