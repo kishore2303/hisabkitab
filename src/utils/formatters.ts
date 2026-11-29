@@ -157,22 +157,10 @@ export function parseDateTextToTimestamp(
     return d.getTime();
   }
 
-  // 3. "Month DD, YYYY [time]" e.g. "Nov 21, 2026 03:22 pm"
-  const mdyMatch = raw.match(
-    /\b([a-z]{3,9})\s+(\d{1,2}),?\s*(\d{4})?(.*)$/i
-  );
-  if (mdyMatch && MONTH_MAP[mdyMatch[1].toLowerCase()] !== undefined) {
-    const month = MONTH_MAP[mdyMatch[1].toLowerCase()];
-    const day = parseInt(mdyMatch[2], 10);
-    const year = mdyMatch[3] ? parseInt(mdyMatch[3], 10) : refDate.getFullYear();
-    const d = new Date(year, month, day, 12, 0, 0, 0);
-    applyTimeString(d, mdyMatch[4]);
-    return d.getTime();
-  }
-
-  // 4. "DD Month [YYYY] [time]" e.g. "14 Nov 2026, 11:20 am" or "14 Nov, 01:15 PM"
+  // 3. "DD Month [YYYY] [time]" e.g. "14 Nov 2026, 11:20 am", "04 Oct, 2026", "14 Nov, 01:15 PM"
+  // Checked BEFORE "Month DD" so "14 Nov 2026" never matches "Nov 20" from "2026".
   const dmyTextMatch = raw.match(
-    /\b(\d{1,2})\s+([a-z]{3,9}),?\s*(\d{4})?(.*)$/i
+    /\b(\d{1,2})\s+([a-z]{3,9}),?(?:\s+(\d{4}))?(?=\s|,|$)(.*)$/i
   );
   if (dmyTextMatch && MONTH_MAP[dmyTextMatch[2].toLowerCase()] !== undefined) {
     const day = parseInt(dmyTextMatch[1], 10);
@@ -180,6 +168,19 @@ export function parseDateTextToTimestamp(
     const year = dmyTextMatch[3] ? parseInt(dmyTextMatch[3], 10) : refDate.getFullYear();
     const d = new Date(year, month, day, 12, 0, 0, 0);
     applyTimeString(d, dmyTextMatch[4]);
+    return d.getTime();
+  }
+
+  // 4. "Month DD, YYYY [time]" e.g. "Nov 21, 2026 03:22 pm"
+  const mdyMatch = raw.match(
+    /\b([a-z]{3,9})\s+(\d{1,2})(?=\s|,|$),?(?:\s*(\d{4}))?(.*)$/i
+  );
+  if (mdyMatch && MONTH_MAP[mdyMatch[1].toLowerCase()] !== undefined) {
+    const month = MONTH_MAP[mdyMatch[1].toLowerCase()];
+    const day = parseInt(mdyMatch[2], 10);
+    const year = mdyMatch[3] ? parseInt(mdyMatch[3], 10) : refDate.getFullYear();
+    const d = new Date(year, month, day, 12, 0, 0, 0);
+    applyTimeString(d, mdyMatch[4]);
     return d.getTime();
   }
 

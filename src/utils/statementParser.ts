@@ -152,13 +152,16 @@ export function markDuplicatesAgainstExisting(
  * Identifies bank name from header text
  */
 function detectBankName(text: string): string {
-  const l = text.toLowerCase();
+  const l = text.replace(/\s+/g, ' ').toLowerCase();
   if (
     l.includes('phonepe') ||
     l.includes('transaction statement for') ||
     l.includes('support.phonepe.com')
   ) {
     return 'PhonePe Statement';
+  }
+  if (l.includes('google pay') || l.includes('gpay') || l.includes('google account')) {
+    return 'Google Pay Statement';
   }
   if (l.includes('hdfc')) return 'HDFC Bank';
   if (l.includes('state bank of india') || l.includes('sbi')) return 'State Bank of India';
@@ -169,7 +172,6 @@ function detectBankName(text: string): string {
   if (l.includes('credit card') || l.includes('sbi card') || l.includes('onecard')) {
     return 'Credit Card Statement';
   }
-  if (l.includes('google pay') || l.includes('gpay')) return 'Google Pay Statement';
   return 'Bank Statement';
 }
 
@@ -177,8 +179,9 @@ function detectBankName(text: string): string {
  * Extracts statement period (e.g. "01/11/2026 to 15/11/2026" or "22 Oct, 2026 - 21 Nov, 2026")
  */
 function detectStatementPeriod(text: string): string | undefined {
-  // Format 1: "22 Oct, 2026 - 21 Nov, 2026"
-  const rangeMatch = text.match(
+  const flat = text.replace(/\s+/g, ' ');
+  // Format 1: "22 Oct, 2026 - 21 Nov, 2026" or "01 October 2026 - 31 October 2026"
+  const rangeMatch = flat.match(
     /\b(\d{1,2}\s+[A-Za-z]+,?\s+\d{4}\s*-\s*\d{1,2}\s+[A-Za-z]+,?\s+\d{4})\b/
   );
   if (rangeMatch) {
@@ -186,7 +189,7 @@ function detectStatementPeriod(text: string): string | undefined {
   }
 
   // Format 2: "Period: 01/11/2026 to 15/11/2026"
-  const match = text.match(
+  const match = flat.match(
     /\b(?:period|statement period|duration)\s*[:\-]?\s*([0-9a-zA-Z\/\-\s]+(?:to|-)[0-9a-zA-Z\/\-\s]+)/i
   );
   if (match) {
@@ -361,7 +364,48 @@ function parseStatementRow(
 }
 
 /**
- * Parses raw text from a bank, PhonePe, or credit card statement and generates
+ * Parses Google Pay PDF statement text (works for both word-per-line PDF extraction and OCR text).
+ */
+export function parseGooglePayStatement(rawText: string): ParsedHistoryItem[] {
+  const flat = rawText.replace(/\s+/g, ' ');
+  const gpayRegex = new RegExp(
+    `(\\d{1,2}\\s+(?:${MONTHS}),?\\s+\\d{4})\\s+(\\d{1,2}:\\d{2}\\s*(?:AM|PM))\\s+(Paid to|Received from|Sent to)\\s+([\\s\\S]*?)\\s+UPI Transaction ID:\\s*\\S+\\s+(?:Paid by|Credited to)\\s+[\\s\\S]*?\\s+[₹à]\\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)`,
+    'gi'
+  );
+
+  const items: ParsedHistoryItem[] = [];
+  let m: RegExpExecArray | null;
+
+  while ((m = gpayRegex.exec(flat)) !== null) {
+    const dateText = `${m[1]} ${m[2]}`.trim();
+    const isIncome = m[3].toLowerCase().startsWith('received');
+    const type: TransactionType = isIncome ? 'income' : 'expense';
+    const merchant = cleanBankNarration(m[4].trim());
+    const amount = parseFloat(m[5].replace(/,/g, ''));
+
+    if (!isNaN(amount) && amount > 0) {
+      const catId = type === 'income' ? 'income' : inferCategoryFromMerchant(merchant);
+      const skipReason = type === 'expense' ? detectSkipReason(merchant) : undefined;
+
+      items.push({
+        id: `gpay-stmt-${Date.now()}-${items.length}-${Math.random().toString(36).substr(2, 4)}`,
+        merchant,
+        amount,
+        type,
+        categoryId: catId,
+        dateText,
+        isMicroUpi: type === 'expense' && amount <= 100,
+        selected: type === 'expense' && !skipReason,
+        skipReason,
+      });
+    }
+  }
+
+  return items;
+}
+
+/**
+ * Parses raw text from a bank, PhonePe, Google Pay, or credit card statement and generates
  * both an itemized transaction list and an executive financial analysis.
  */
 export function parseBankStatement(rawText: string): StatementAnalysis {
@@ -382,12 +426,16 @@ export function parseBankStatement(rawText: string): StatementAnalysis {
   const bankName = detectBankName(rawText);
   const statementPeriod = detectStatementPeriod(rawText);
 
-  // Check if this is a PhonePe multi-line statement
+  // Try PhonePe multi-line -> Google Pay -> Standard tabular bank statement
   const phonePeTransactions = parsePhonePeStatement(rawText);
+  const gpayTransactions =
+    phonePeTransactions.length === 0 ? parseGooglePayStatement(rawText) : [];
   let transactions: ParsedHistoryItem[] = [];
 
   if (phonePeTransactions.length > 0) {
     transactions = phonePeTransactions;
+  } else if (gpayTransactions.length > 0) {
+    transactions = gpayTransactions;
   } else {
     // Standard tabular statement parsing (HDFC, SBI, ICICI, etc.)
     const lines = rawText.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);

@@ -240,14 +240,15 @@ const CATEGORY_KEYWORDS: { category: CategoryId; keywords: string[] }[] = [
       'chai', 'tea', 'coffee', 'cafe', 'stall', 'tiffin', 'dhaba', 'hotel',
       'restaurant', 'biryani', 'bakery', 'bakes', 'udupi', 'mess', 'swiggy',
       'zomato', 'canteen', 'juice', 'snack', 'darshini', 'bhavan', 'sweet',
-      'swagruha', 'kitchen', 'chutney', 'foods', 'fruit',
+      'swagruha', 'kitchen', 'chutney', 'foods', 'fruit', 'hungerbox',
     ],
   },
   {
     category: 'bills',
     keywords: [
-      'bescom', 'tssouthern', 'electricity', 'power', 'gas', 'water bill',
-      'airtel', 'jio', 'vodafone', 'recharge', 'broadband', 'act fiber',
+      'bescom', 'tssouthern', 'southern power', 'power distribution',
+      'electricity', 'power', 'gas', 'water bill', 'airtel', 'jio',
+      'jiofiber', 'vodafone', 'recharge', 'broadband', 'act fiber',
       'tatasky', 'dth', 'maintenance', 'wifi',
     ],
   },
@@ -263,7 +264,7 @@ const CATEGORY_KEYWORDS: { category: CategoryId; keywords: string[] }[] = [
     category: 'fun',
     keywords: [
       'cinema', 'movie', 'pvr', 'inox', 'bookmyshow', 'bigtree', 'fancode',
-      'playo', 'pub', 'brewery', 'netflix', 'spotify', 'hotstar',
+      'playo', 'pub', 'brewery', 'netflix', 'spotify', 'hotstar', 'apple media',
     ],
   },
 ];
