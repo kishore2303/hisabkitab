@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Animated,
   Platform,
+  AppState,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -54,6 +55,15 @@ import {
   MerchantRulesMap,
   upsertMerchantRule,
 } from './src/utils/merchantMatcher';
+import {
+  consumeQueuedUpiNotifications,
+  subscribeToUpiNotifications,
+} from './src/utils/upiListenerService';
+import {
+  isDuplicateAutoExpense,
+  parseUpiNotification,
+  RawUpiNotification,
+} from './src/utils/upiNotificationParser';
 import {
   isSameDay,
   isCurrentWeek,
@@ -151,6 +161,10 @@ function AppContent() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastOpacity = useMemo(() => new Animated.Value(0), []);
   const homeScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const expensesRef = useRef<Expense[]>(expenses);
+  const merchantRulesRef = useRef<MerchantRulesMap>(merchantRules);
+  expensesRef.current = expenses;
+  merchantRulesRef.current = merchantRules;
 
   const colors = THEME[settings.theme];
 
@@ -213,6 +227,74 @@ function AppContent() {
     } catch (err) {
       console.warn('Notifications listener unavailable', err);
     }
+  }, []);
+
+  // Live & queued UPI Notification Auto-Capture (GPay / PhonePe / Paytm / Bank SMS)
+  const ingestUpiNotifications = async (rawList: RawUpiNotification[]) => {
+    if (!rawList || rawList.length === 0) return;
+
+    const currentExpenses = [...expensesRef.current];
+    const rules = merchantRulesRef.current;
+    const newlyAdded: Expense[] = [];
+
+    for (const raw of rawList) {
+      const parsed = parseUpiNotification(raw, rules);
+      if (!parsed) continue;
+      if (isDuplicateAutoExpense(parsed, [...newlyAdded, ...currentExpenses])) {
+        continue;
+      }
+
+      newlyAdded.push({
+        id: `auto-${parsed.timestamp}-${Math.random().toString(36).substr(2, 4)}`,
+        type: parsed.type,
+        amount: parsed.amount,
+        categoryId: parsed.categoryId,
+        merchant: parsed.merchant,
+        note: `${parsed.sourceApp} auto-captured`,
+        timestamp: parsed.timestamp,
+        isMicroUpi: parsed.type === 'expense' && parsed.amount <= 100,
+        rawSms: parsed.rawText,
+      });
+    }
+
+    if (newlyAdded.length === 0) return;
+
+    const updated = [...newlyAdded, ...currentExpenses].sort(
+      (a, b) => b.timestamp - a.timestamp
+    );
+    expensesRef.current = updated;
+    setExpenses(updated);
+    await saveExpenses(updated);
+    await updateStreakOnActive();
+
+    const first = newlyAdded[0];
+    const sign = first.type === 'income' ? '+' : '-';
+    if (newlyAdded.length === 1) {
+      triggerToast(
+        `⚡ Auto-logged ${sign}${formatCurrency(first.amount, settings.currencySymbol)} (${first.merchant})`
+      );
+    } else {
+      triggerToast(`⚡ Auto-logged ${newlyAdded.length} UPI transactions`);
+    }
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    consumeQueuedUpiNotifications().then(ingestUpiNotifications);
+    const unsubLive = subscribeToUpiNotifications((notif) => {
+      ingestUpiNotifications([notif]);
+    });
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        consumeQueuedUpiNotifications().then(ingestUpiNotifications);
+      }
+    });
+
+    return () => {
+      unsubLive();
+      appStateSub.remove();
+    };
   }, []);
 
   const triggerToast = (msg: string) => {
@@ -1023,6 +1105,9 @@ function AppContent() {
         onOpenSavedVault={() => setShowSavedVault(true)}
         onOpenEveningSweep={() => setShowEveningSweep(true)}
         onOpenOnboarding={() => setShowOnboarding(true)}
+        onSimulateUpiNotification={(notif) => {
+          ingestUpiNotifications([notif]);
+        }}
         theme={settings.theme}
       />
     </SafeAreaView>

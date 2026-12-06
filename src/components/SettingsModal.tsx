@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -20,6 +20,13 @@ import {
   sendTestNotificationNow,
   requestNotificationPermissions,
 } from '../utils/notifications';
+import {
+  isUpiAutoCaptureSupported,
+  isUpiListenerPermissionGranted,
+  openUpiListenerSettings,
+  SAMPLE_UPI_NOTIFICATIONS,
+} from '../utils/upiListenerService';
+import { RawUpiNotification } from '../utils/upiNotificationParser';
 
 interface SettingsModalProps {
   visible: boolean;
@@ -32,6 +39,7 @@ interface SettingsModalProps {
   onOpenInsights?: () => void;
   onOpenEveningSweep?: () => void;
   onOpenOnboarding?: () => void;
+  onSimulateUpiNotification?: (notif: RawUpiNotification) => void;
   theme?: 'dark' | 'light';
 }
 
@@ -54,6 +62,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenInsights,
   onOpenEveningSweep,
   onOpenOnboarding,
+  onSimulateUpiNotification,
   theme = 'dark',
 }) => {
   const colors = THEME[theme];
@@ -69,6 +78,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
   const [csvPreview, setCsvPreview] = useState<string | null>(null);
   const [testingNotification, setTestingNotification] = useState(false);
+  const [upiListenerGranted, setUpiListenerGranted] = useState(false);
+  const upiSupported = isUpiAutoCaptureSupported();
+
+  useEffect(() => {
+    if (visible && upiSupported) {
+      isUpiListenerPermissionGranted().then(setUpiListenerGranted);
+    }
+  }, [visible, upiSupported]);
 
   const handleSelectReminderFreq = async (freq: ReminderFrequency) => {
     setReminderFreq(freq);
@@ -497,6 +514,113 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </View>
 
+              {/* Auto-Capture GPay & PhonePe (Android Notification Listener) */}
+              <View style={styles.settingSection}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  LIVE GPAY / PHONEPE AUTO-CAPTURE (BETA)
+                </Text>
+                <View
+                  style={[
+                    styles.upiCard,
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.upiTopRow}>
+                    <View style={styles.upiLeft}>
+                      <Ionicons
+                        name="flash"
+                        size={18}
+                        color={upiListenerGranted ? colors.safe : colors.accent}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.upiTitle, { color: colors.textPrimary }]}>
+                          Real-Time UPI Listener
+                        </Text>
+                        <Text style={[styles.upiSub, { color: colors.textSecondary }]}>
+                          {upiSupported
+                            ? upiListenerGranted
+                              ? 'Active — auto-logging GPay, PhonePe, Paytm & Bank alerts'
+                              : 'Grant Android Notification Access to auto-log payments'
+                            : 'Requires Android EAS/native build (not available in Expo Go / Web)'}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <View style={styles.upiBtnRow}>
+                    {upiSupported && (
+                      <TouchableOpacity
+                        style={[
+                          styles.upiBtn,
+                          {
+                            backgroundColor: upiListenerGranted
+                              ? colors.safeLight
+                              : colors.accent,
+                          },
+                        ]}
+                        onPress={() => {
+                          if (upiListenerGranted) {
+                            openUpiListenerSettings();
+                            return;
+                          }
+                          Alert.alert(
+                            'Notification Access Disclosure',
+                            'HisabKitab only reads payment notifications from GPay, PhonePe, Paytm, BHIM, CRED, Amazon Pay, and Bank SMS to auto-log transactions.\n\nAll notification data is processed 100% on your device and is never uploaded or shared.',
+                            [
+                              { text: 'Not Now', style: 'cancel' },
+                              {
+                                text: 'I Understand, Open Settings',
+                                onPress: () => {
+                                  openUpiListenerSettings();
+                                },
+                              },
+                            ]
+                          );
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={[
+                            styles.upiBtnText,
+                            { color: upiListenerGranted ? colors.safe : '#FFFFFF' },
+                          ]}
+                        >
+                          {upiListenerGranted ? 'Access Granted' : 'Enable Access'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {onSimulateUpiNotification && (
+                      <TouchableOpacity
+                        style={[
+                          styles.upiBtn,
+                          {
+                            backgroundColor: colors.surface,
+                            borderWidth: 1,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                        onPress={() => {
+                          const sample =
+                            SAMPLE_UPI_NOTIFICATIONS[
+                              Math.floor(Math.random() * SAMPLE_UPI_NOTIFICATIONS.length)
+                            ];
+                          onSimulateUpiNotification({
+                            ...sample,
+                            timestamp: Date.now(),
+                          });
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={[styles.upiBtnText, { color: colors.accent }]}>
+                          Test Auto-Log
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              </View>
+
               {/* Export CSV */}
               <View style={styles.settingSection}>
                 <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
@@ -805,6 +929,45 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   testReminderBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  upiCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  upiTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  upiLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  upiTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  upiSub: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  upiBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  upiBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  upiBtnText: {
     fontSize: 12,
     fontWeight: '700',
   },
