@@ -558,8 +558,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               : colors.accent,
                           },
                         ]}
-                        onPress={async () => {
-                          await openUpiListenerSettings();
+                        onPress={() => {
+                          if (upiListenerGranted) {
+                            openUpiListenerSettings();
+                            return;
+                          }
+                          Alert.alert(
+                            'Notification Access Disclosure',
+                            'HisabKitab only reads payment notifications from GPay, PhonePe, Paytm, BHIM, CRED, Amazon Pay, and Bank SMS to auto-log transactions.\n\nAll notification data is processed 100% on your device and is never uploaded or shared.',
+                            [
+                              { text: 'Not Now', style: 'cancel' },
+                              {
+                                text: 'I Understand, Open Settings',
+                                onPress: () => {
+                                  openUpiListenerSettings();
+                                },
+                              },
+                            ]
+                          );
                         }}
                         activeOpacity={0.75}
                       >
