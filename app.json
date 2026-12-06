@@ -13,7 +13,8 @@
       "buildNumber": "1",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "HisabKitab needs access to your photos to scan and import UPI transaction history screenshots.",
-        "NSCameraUsageDescription": "HisabKitab needs access to your camera to snap pictures of transaction bills and history."
+        "NSCameraUsageDescription": "HisabKitab needs access to your camera to snap pictures of transaction bills and history.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -25,13 +26,14 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.kishore2303.paisa",
+      "package": "com.kishore2303.hisabkitab",
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.SCHEDULE_EXACT_ALARM",
         "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -71,7 +73,24 @@
     },
     "extra": {
       "eas": {
-        "projectId": "43b69f48-9c0a-4a7c-961a-16f7e39dd6d9"
+        "projectId": "43b69f48-9c0a-4a7c-961a-16f7e39dd6d9",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ShareExtension",
+                  "bundleIdentifier": "com.kishore2303.hisabkitab.share-extension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.kishore2303.hisabkitab"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
       }
     }
   }
