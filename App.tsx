@@ -685,6 +685,19 @@ function AppContent() {
 
   const netSpent = Math.max(0, totalSpent - totalIncome);
 
+  // Always compute current month's net spend so SafeToSpendCard's
+  // "Monthly Budget Left" & "Safe Daily" stay consistent across Today/Week/Month tabs
+  const monthlyNetSpent = useMemo(() => {
+    const thisMonth = expenses.filter((e) => isCurrentMonth(e.timestamp));
+    const mOut = thisMonth
+      .filter((e) => e.type !== 'income')
+      .reduce((sum, e) => sum + e.amount, 0);
+    const mIn = thisMonth
+      .filter((e) => e.type === 'income')
+      .reduce((sum, e) => sum + e.amount, 0);
+    return Math.max(0, mOut - mIn);
+  }, [expenses]);
+
   const microExpenses = useMemo(
     () => expenseItems.filter((e) => e.amount <= 100),
     [expenseItems]
@@ -767,6 +780,7 @@ function AppContent() {
             totalSpent={totalSpent}
             totalIncome={totalIncome}
             netSpent={netSpent}
+            monthlyNetSpent={monthlyNetSpent}
             microUpiSpent={microSpent}
             microUpiCount={microExpenses.length}
             filter={filter}

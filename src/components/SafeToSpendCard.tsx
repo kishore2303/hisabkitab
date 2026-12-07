@@ -9,6 +9,7 @@ interface SafeToSpendCardProps {
   totalSpent: number;
   totalIncome: number;
   netSpent: number;
+  monthlyNetSpent?: number;
   microUpiSpent: number;
   microUpiCount: number;
   filter: TimeFilter;
@@ -23,6 +24,7 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
   totalSpent,
   totalIncome,
   netSpent,
+  monthlyNetSpent,
   microUpiSpent,
   microUpiCount,
   filter,
@@ -43,9 +45,11 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
 
   // Budget calculations
   const monthlyLimit = settings.monthlyBudget || 25000;
-  // Effective spent (discretionary spending minus any refunds/offsets)
+  // Effective spent for active filter (discretionary spending minus any refunds/offsets)
   const effectiveSpent = Math.max(0, totalSpent - totalIncome);
-  const remainingMonthlyBudget = monthlyLimit - effectiveSpent;
+  // Monthly spend used for Monthly Budget Left & Safe Daily across ALL tabs
+  const effectiveMonthlySpent = monthlyNetSpent ?? effectiveSpent;
+  const remainingMonthlyBudget = monthlyLimit - effectiveMonthlySpent;
   const isOverBudget = remainingMonthlyBudget < 0;
 
   // Safe daily allowance
@@ -57,7 +61,7 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
   const monthElapsedPct = Math.min(100, Math.round((currentDay / daysInMonth) * 100));
   const budgetSpentPct = Math.min(
     100,
-    Math.round((effectiveSpent / Math.max(1, monthlyLimit)) * 100)
+    Math.round((effectiveMonthlySpent / Math.max(1, monthlyLimit)) * 100)
   );
 
   // Target allowances for week and today
@@ -253,7 +257,7 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
                 Spent This Month
               </Text>
               <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                {formatCurrency(effectiveSpent, settings.currencySymbol)}
+                {formatCurrency(effectiveMonthlySpent, settings.currencySymbol)}
               </Text>
               <Text style={[styles.statSub, { color: colors.textSecondary }]}>
                 {budgetSpentPct}% of limit
@@ -378,10 +382,17 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
 
             <View style={styles.statCol}>
               <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-                Monthly Budget Left
+                {isOverBudget ? 'Monthly Over Budget' : 'Monthly Budget Left'}
               </Text>
-              <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                {formatCurrency(remainingMonthlyBudget, settings.currencySymbol)}
+              <Text
+                style={[
+                  styles.statValue,
+                  { color: isOverBudget ? colors.danger : colors.textPrimary },
+                ]}
+              >
+                {isOverBudget
+                  ? `${formatCurrency(Math.abs(remainingMonthlyBudget), settings.currencySymbol)} over`
+                  : formatCurrency(remainingMonthlyBudget, settings.currencySymbol)}
               </Text>
             </View>
           </View>
@@ -474,10 +485,17 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
 
             <View style={styles.statCol}>
               <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-                Monthly Budget Left
+                {isOverBudget ? 'Monthly Over Budget' : 'Monthly Budget Left'}
               </Text>
-              <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                {formatCurrency(remainingMonthlyBudget, settings.currencySymbol)}
+              <Text
+                style={[
+                  styles.statValue,
+                  { color: isOverBudget ? colors.danger : colors.textPrimary },
+                ]}
+              >
+                {isOverBudget
+                  ? `${formatCurrency(Math.abs(remainingMonthlyBudget), settings.currencySymbol)} over`
+                  : formatCurrency(remainingMonthlyBudget, settings.currencySymbol)}
               </Text>
             </View>
           </View>
