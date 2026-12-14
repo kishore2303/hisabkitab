@@ -313,7 +313,9 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
                 {formatCurrency(effectiveSpent, settings.currencySymbol)}
               </Text>
               <Text style={[styles.subNote, { color: colors.textMuted }]}>
-                {effectiveSpent <= safeDaily
+                {isOverBudget
+                  ? 'Monthly budget already exceeded'
+                  : effectiveSpent <= safeDaily
                   ? `${formatCurrency(safeDaily - effectiveSpent, settings.currencySymbol)} remaining for today`
                   : `${formatCurrency(effectiveSpent - safeDaily, settings.currencySymbol)} over daily safe pace`}
               </Text>
@@ -323,10 +325,11 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
               style={[
                 styles.pacingBadge,
                 {
-                  backgroundColor:
-                    effectiveSpent <= safeDaily
-                      ? colors.safeLight
-                      : colors.warningLight,
+                  backgroundColor: isOverBudget
+                    ? colors.dangerLight
+                    : effectiveSpent <= safeDaily
+                    ? colors.safeLight
+                    : colors.warningLight,
                 },
               ]}
             >
@@ -334,12 +337,19 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
                 style={[
                   styles.pacingText,
                   {
-                    color:
-                      effectiveSpent <= safeDaily ? colors.safe : colors.warning,
+                    color: isOverBudget
+                      ? colors.danger
+                      : effectiveSpent <= safeDaily
+                      ? colors.safe
+                      : colors.warning,
                   },
                 ]}
               >
-                {effectiveSpent <= safeDaily ? '● Within Target' : '⚠️ Exceeded Daily'}
+                {isOverBudget
+                  ? '🚨 Monthly Over'
+                  : effectiveSpent <= safeDaily
+                  ? '● Within Target'
+                  : '⚠️ Exceeded Daily'}
               </Text>
             </View>
           </View>
@@ -356,12 +366,19 @@ export const SafeToSpendCard: React.FC<SafeToSpendCardProps> = ({
                 style={[
                   styles.progressBarFill,
                   {
-                    width: `${Math.min(
-                      100,
-                      Math.round((effectiveSpent / Math.max(1, dailyTarget)) * 100)
-                    )}%`,
-                    backgroundColor:
-                      effectiveSpent <= safeDaily ? colors.safe : colors.warning,
+                    width: `${
+                      isOverBudget
+                        ? 100
+                        : Math.min(
+                            100,
+                            Math.round((effectiveSpent / Math.max(1, safeDaily || dailyTarget)) * 100)
+                          )
+                    }%`,
+                    backgroundColor: isOverBudget
+                      ? colors.danger
+                      : effectiveSpent <= safeDaily
+                      ? colors.safe
+                      : colors.warning,
                   },
                 ]}
               />

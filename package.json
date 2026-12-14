@@ -32,7 +32,8 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test": "npx tsc --ignoreConfig --outDir .tmp-test --module commonjs --target es2020 --esModuleInterop --skipLibCheck tests/core.test.ts && node --test .tmp-test/tests/*.test.js; status=$?; rm -rf .tmp-test; exit $status"
   },
   "private": true
 }

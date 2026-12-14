@@ -165,8 +165,12 @@ export function parseDateTextToTimestamp(
   if (dmyTextMatch && MONTH_MAP[dmyTextMatch[2].toLowerCase()] !== undefined) {
     const day = parseInt(dmyTextMatch[1], 10);
     const month = MONTH_MAP[dmyTextMatch[2].toLowerCase()];
-    const year = dmyTextMatch[3] ? parseInt(dmyTextMatch[3], 10) : refDate.getFullYear();
+    const hasExplicitYear = Boolean(dmyTextMatch[3]);
+    const year = hasExplicitYear ? parseInt(dmyTextMatch[3], 10) : refDate.getFullYear();
     const d = new Date(year, month, day, 12, 0, 0, 0);
+    if (!hasExplicitYear && d.getTime() > refDate.getTime() + 2 * 86_400_000) {
+      d.setFullYear(d.getFullYear() - 1);
+    }
     applyTimeString(d, dmyTextMatch[4]);
     return d.getTime();
   }
@@ -178,8 +182,12 @@ export function parseDateTextToTimestamp(
   if (mdyMatch && MONTH_MAP[mdyMatch[1].toLowerCase()] !== undefined) {
     const month = MONTH_MAP[mdyMatch[1].toLowerCase()];
     const day = parseInt(mdyMatch[2], 10);
-    const year = mdyMatch[3] ? parseInt(mdyMatch[3], 10) : refDate.getFullYear();
+    const hasExplicitYear = Boolean(mdyMatch[3]);
+    const year = hasExplicitYear ? parseInt(mdyMatch[3], 10) : refDate.getFullYear();
     const d = new Date(year, month, day, 12, 0, 0, 0);
+    if (!hasExplicitYear && d.getTime() > refDate.getTime() + 2 * 86_400_000) {
+      d.setFullYear(d.getFullYear() - 1);
+    }
     applyTimeString(d, mdyMatch[4]);
     return d.getTime();
   }

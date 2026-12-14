@@ -49,6 +49,7 @@ import {
   saveCustomCategories,
   loadMerchantRules,
   saveMerchantRules,
+  clearAllStoredData,
 } from './src/utils/storage';
 import {
   isSimilarTransaction,
@@ -163,6 +164,8 @@ function AppContent() {
   const homeScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const expensesRef = useRef<Expense[]>(expenses);
   const merchantRulesRef = useRef<MerchantRulesMap>(merchantRules);
+  const isHydratedRef = useRef<boolean>(false);
+  const pendingAutoNotificationsRef = useRef<RawUpiNotification[]>([]);
   expensesRef.current = expenses;
   merchantRulesRef.current = merchantRules;
 
@@ -171,14 +174,31 @@ function AppContent() {
   // Initial Data Load
   useEffect(() => {
     async function init() {
-      const loadedExpenses = await loadExpenses();
-      const loadedSettings = await loadSettings();
-      const loadedChips = await loadQuickChips();
-      const loadedCustomCategories = await loadCustomCategories();
-      const loadedMerchantRules = await loadMerchantRules();
-      const loadedStreak = await loadStreak();
-      const loadedImpulses = await loadSavedImpulses();
-      const completedOnboarding = await hasCompletedOnboarding();
+      const [
+        loadedExpenses,
+        loadedSettings,
+        loadedChips,
+        loadedCustomCategories,
+        loadedMerchantRules,
+        loadedStreak,
+        loadedImpulses,
+        completedOnboarding,
+      ] = await Promise.all([
+        loadExpenses(),
+        loadSettings(),
+        loadQuickChips(),
+        loadCustomCategories(),
+        loadMerchantRules(),
+        loadStreak(),
+        loadSavedImpulses(),
+        hasCompletedOnboarding(),
+      ]);
+
+      // Update refs synchronously BEFORE marking hydrated so background UPI
+      // listeners can never merge against an empty [] array.
+      expensesRef.current = loadedExpenses;
+      merchantRulesRef.current = loadedMerchantRules;
+      isHydratedRef.current = true;
 
       setExpenses(loadedExpenses);
       setSettings(loadedSettings);
@@ -187,6 +207,17 @@ function AppContent() {
       setMerchantRules(loadedMerchantRules);
       setStreak(loadedStreak);
       setSavedImpulses(loadedImpulses);
+
+      // Drain any UPI notifications that arrived during initial hydration
+      if (Platform.OS === 'android') {
+        const queued = await consumeQueuedUpiNotifications();
+        const buffered = pendingAutoNotificationsRef.current;
+        pendingAutoNotificationsRef.current = [];
+        const allPending = [...buffered, ...queued];
+        if (allPending.length > 0) {
+          await ingestUpiNotifications(allPending);
+        }
+      }
 
       // Trigger first-launch onboarding if not completed
       if (!completedOnboarding) {
@@ -232,6 +263,12 @@ function AppContent() {
   // Live & queued UPI Notification Auto-Capture (GPay / PhonePe / Paytm / Bank SMS)
   const ingestUpiNotifications = async (rawList: RawUpiNotification[]) => {
     if (!rawList || rawList.length === 0) return;
+
+    // Never merge or overwrite storage before initial hydration completes
+    if (!isHydratedRef.current) {
+      pendingAutoNotificationsRef.current.push(...rawList);
+      return;
+    }
 
     const currentExpenses = [...expensesRef.current];
     const rules = merchantRulesRef.current;
@@ -281,12 +318,14 @@ function AppContent() {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
 
-    consumeQueuedUpiNotifications().then(ingestUpiNotifications);
+    if (isHydratedRef.current) {
+      consumeQueuedUpiNotifications().then(ingestUpiNotifications);
+    }
     const unsubLive = subscribeToUpiNotifications((notif) => {
       ingestUpiNotifications([notif]);
     });
     const appStateSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
+      if (state === 'active' && isHydratedRef.current) {
         consumeQueuedUpiNotifications().then(ingestUpiNotifications);
       }
     });
@@ -645,8 +684,12 @@ function AppContent() {
 
   // Reset All
   const handleResetAllData = async () => {
+    expensesRef.current = [];
+    merchantRulesRef.current = {};
     setExpenses([]);
-    await saveExpenses([]);
+    setCustomCategories([]);
+    setMerchantRules({});
+    await clearAllStoredData();
     triggerToast('All data cleared');
   };
 
