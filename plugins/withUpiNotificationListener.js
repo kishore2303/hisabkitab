@@ -197,7 +197,7 @@ class UpiNotificationPackage : ReactPackage {
 `;
 
 function withUpiNotificationListener(config) {
-  const pkg = config.android?.package || 'com.kishore2303.paisa';
+  const pkg = config.android?.package || 'com.kishore2303.hisabkitab';
 
   // 1. Register NotificationListenerService in AndroidManifest.xml
   config = withAndroidManifest(config, (modConfig) => {

@@ -4,6 +4,7 @@ import { DEFAULT_QUICK_CHIPS } from '../constants/categories';
 import { HABIT_OPTIONS } from '../constants/habits';
 
 const EXPENSES_KEY = '@hisabkitab_expenses_v2';
+const EXPENSES_BACKUP_KEY = '@hisabkitab_expenses_backup_v2';
 const SETTINGS_KEY = '@hisabkitab_settings_v2';
 const CHIPS_KEY = '@hisabkitab_chips_v2';
 const STREAK_KEY = '@hisabkitab_streak_v2';
@@ -65,23 +66,59 @@ export async function loadExpenses(): Promise<Expense[]> {
   try {
     let json = await AsyncStorage.getItem(EXPENSES_KEY);
     if (!json) {
+      // Attempt recovery from rolling backup before checking legacy key
+      const backupJson = await AsyncStorage.getItem(EXPENSES_BACKUP_KEY);
+      if (backupJson) {
+        try {
+          const backupItems: Expense[] = JSON.parse(backupJson);
+          if (Array.isArray(backupItems) && backupItems.length > 0) {
+            await AsyncStorage.setItem(EXPENSES_KEY, backupJson);
+            json = backupJson;
+          }
+        } catch {}
+      }
+    }
+
+    if (!json) {
       // Check if user had legacy expenses from prior version, migrating only user-created items
       const legacyJson = await AsyncStorage.getItem(LEGACY_EXPENSES_KEY);
       if (legacyJson) {
         try {
           const legacyItems: Expense[] = JSON.parse(legacyJson);
           const userOnly = legacyItems.filter((item) => !item.id.startsWith('seed-'));
-          await saveExpenses(userOnly);
+          await saveExpenses(userOnly, { allowEmpty: true });
           await AsyncStorage.removeItem(LEGACY_EXPENSES_KEY).catch(() => {});
           return userOnly;
         } catch {
           await AsyncStorage.removeItem(LEGACY_EXPENSES_KEY).catch(() => {});
         }
       }
-      await saveExpenses([]);
       return [];
     }
-    const raw: Expense[] = JSON.parse(json);
+
+    let raw: Expense[];
+    try {
+      raw = JSON.parse(json);
+      if (!Array.isArray(raw)) throw new Error('Corrupted expenses payload');
+    } catch (parseErr) {
+      // Primary key corrupted — recover from rolling backup if available
+      const backupJson = await AsyncStorage.getItem(EXPENSES_BACKUP_KEY);
+      if (backupJson) {
+        try {
+          const backupItems: Expense[] = JSON.parse(backupJson);
+          if (Array.isArray(backupItems)) {
+            await AsyncStorage.setItem(EXPENSES_KEY, backupJson);
+            raw = backupItems;
+          } else {
+            throw parseErr;
+          }
+        } catch {
+          throw parseErr;
+        }
+      } else {
+        throw parseErr;
+      }
+    }
 
     // Clean out any legacy mock seed data so users don't see fake expenses or ₹500 credits
     const nonSeed = raw.filter((item) => !item.id.startsWith('seed-'));
@@ -135,11 +172,56 @@ export async function loadExpenses(): Promise<Expense[]> {
   }
 }
 
-export async function saveExpenses(expenses: Expense[]): Promise<void> {
+// Serialize all expense writes to prevent concurrent overwrites
+let expensesWriteQueue: Promise<void> = Promise.resolve();
+
+export async function saveExpenses(
+  expenses: Expense[],
+  options: { allowEmpty?: boolean } = {}
+): Promise<void> {
+  const { allowEmpty = false } = options;
+
+  const task = expensesWriteQueue.then(async () => {
+    try {
+      if (expenses.length === 0 && !allowEmpty) {
+        const existing = await AsyncStorage.getItem(EXPENSES_KEY);
+        if (existing) {
+          try {
+            const parsed = JSON.parse(existing);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              console.warn(
+                'Blocked accidental empty saveExpenses([]) over non-empty storage'
+              );
+              return;
+            }
+          } catch {}
+        }
+      }
+
+      const serialized = JSON.stringify(expenses);
+      await AsyncStorage.setItem(EXPENSES_KEY, serialized);
+      if (expenses.length > 0) {
+        await AsyncStorage.setItem(EXPENSES_BACKUP_KEY, serialized);
+      }
+    } catch (err) {
+      console.error('Failed to save expenses', err);
+    }
+  });
+
+  expensesWriteQueue = task.catch(() => {});
+  return task;
+}
+
+export async function clearAllStoredData(): Promise<void> {
+  await saveExpenses([], { allowEmpty: true });
   try {
-    await AsyncStorage.setItem(EXPENSES_KEY, JSON.stringify(expenses));
+    await AsyncStorage.multiRemove([
+      EXPENSES_BACKUP_KEY,
+      CUSTOM_CATEGORIES_KEY,
+      MERCHANT_RULES_KEY,
+    ]);
   } catch (err) {
-    console.error('Failed to save expenses', err);
+    console.warn('Failed to clear secondary storage keys', err);
   }
 }
 
